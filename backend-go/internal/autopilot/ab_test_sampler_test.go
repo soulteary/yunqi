@@ -2,15 +2,18 @@ package autopilot
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"sync/atomic"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/soulteary/yunqi/internal/config"
 	"github.com/soulteary/yunqi/internal/httpbridge"
+	"github.com/stretchr/testify/require"
 )
 
 // ── shadowRequestBudget 测试 ──
@@ -243,71 +246,120 @@ func TestABTestSampler_PrimaryPathUnaffected(t *testing.T) {
 	}
 }
 
-func TestABTestSampler_ExecuteShadow_AsyncAfterPrimaryResponse(t *testing.T) {
-	// 验证：影子请求在主响应之后异步执行。
-	// 1. 预填候选缓存
-	// 2. 预填 upstream 配置
-	// 3. 调用 ExecuteShadowRequest
-	// 4. 验证它立即返回（不等待影子请求完成）
-	// 5. 验证影子请求确实发出（异步）
-
-	var shadowStarted atomic.Bool
-	var shadowCompleted atomic.Bool
-
-	// mock upstream server
-	mockServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		shadowStarted.Store(true)
-		time.Sleep(50 * time.Millisecond) // 模拟慢响应
-		shadowCompleted.Store(true)
-		w.WriteHeader(200)
-	}))
-	defer mockServer.Close()
-
-	db := newTestDB(t)
-	store, err := NewABTestStoreWithDB(db)
-	if err != nil {
-		t.Fatalf("NewABTestStoreWithDB: %v", err)
+func TestABTestSampler_ExecuteShadowPersistsResultAfterPrimaryReturns(t *testing.T) {
+	type shadowRequest struct {
+		method, path, authorization, model string
+		decodeError                        error
 	}
-	sampler := NewABTestSampler(store, func() ABTestSamplerConfig {
-		return ABTestSamplerConfig{
-			Enabled:                  true,
-			SampleRatio:              1.0,
-			MaxShadowRequestsPerHour: 100,
-			ShadowCandidateCount:     1,
+	requests := make(chan shadowRequest, 1)
+	respond := make(chan struct{})
+	release := sync.OnceFunc(func() { close(respond) })
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload struct {
+			Model string `json:"model"`
 		}
+		err := json.NewDecoder(r.Body).Decode(&payload)
+		requests <- shadowRequest{r.Method, r.URL.Path, r.Header.Get("Authorization"), payload.Model, err}
+		select {
+		case <-respond:
+			w.WriteHeader(http.StatusAccepted)
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(upstream.Close)
+	t.Cleanup(release)
+
+	manager, cleanup := createTestConfigManager(t, config.Config{
+		Upstream: []config.UpstreamConfig{{
+			ChannelUID:  "shadow",
+			Name:        "shadow",
+			ServiceType: "openai",
+			BaseURL:     upstream.URL,
+			APIKeys:     []string{"shadow-key"},
+		}},
 	})
-	// 设置测试时间函数避免真实超时
-	sampler.client = mockServer.Client()
-
-	// 预填候选缓存（模拟 SmartRouter 回调）
-	sampler.cache.Store("test-model", "messages", []RoutingCandidate{
-		{ChannelUID: "primary", TotalScore: 10},
-		{ChannelUID: "shadow", TotalScore: 8},
+	t.Cleanup(cleanup)
+	sampler, store := newTestABTestSampler(t, true, 1)
+	sampler.client = upstream.Client()
+	sampler.OnCandidatesRanked()("test-model", "messages", []RoutingCandidate{
+		{ChannelUID: "filtered", ChannelKind: "messages"},
+		{ChannelUID: "primary", ChannelKind: "messages", Selected: true},
+		{ChannelUID: "shadow", ChannelKind: "messages", Selected: true},
 	})
+	require.Len(t, sampler.CandidateCache().Get("test-model", "messages"), 3)
 
-	// 需要配置中有 shadow 渠道的上游信息
-	// 由于 createTempFiberContext + ConvertToProviderRequest 依赖真实 provider，
-	// 这里我们验证的是：ExecuteShadowRequest 立即返回，不阻塞。
-	// 实际 HTTP 调用由 provider 层处理，这里用空配置测试快速返回路径。
-	cfgManager := &config.ConfigManager{}
-	start := time.Now()
-	sampler.ExecuteShadowRequest(
-		context.Background(),
-		cfgManager,
-		[]byte(`{"model":"test"}`),
-		"test-model",
-		"messages",
-		"primary",
-		200,
-		100,
-	)
-	elapsed := time.Since(start)
-
-	// 关键：ExecuteShadowRequest 应立即返回（<10ms）
-	// 影子 HTTP 请求在 goroutine 中异步执行，不阻塞主路径
-	if elapsed > 10*time.Millisecond {
-		t.Fatalf("ExecuteShadowRequest blocked primary path for %v (should be <10ms)", elapsed)
+	primary, cancel := context.WithCancel(t.Context())
+	cancel()
+	returned := make(chan struct{})
+	go func() {
+		sampler.ExecuteShadowRequest(primary, manager, []byte(`{"model":"test-model","max_tokens":8,"messages":[{"role":"user","content":"ping"}]}`),
+			"test-model", "messages", "primary", http.StatusCreated, 44)
+		close(returned)
+	}()
+	select {
+	case <-returned:
+	case <-time.After(5 * time.Second):
+		t.Fatal("shadow request blocked the primary path")
 	}
+	select {
+	case request := <-requests:
+		require.NoError(t, request.decodeError)
+		require.Equal(t, http.MethodPost, request.method)
+		require.Equal(t, "/v1/chat/completions", request.path)
+		require.Equal(t, "Bearer shadow-key", request.authorization)
+		require.Equal(t, "test-model", request.model)
+	case <-time.After(5 * time.Second):
+		t.Fatal("shadow request did not reach the configured upstream")
+	}
+	require.Empty(t, store.ListRecent(1))
+	release()
+
+	require.Eventually(t, func() bool {
+		var count int
+		return store.db.QueryRow(`SELECT COUNT(*) FROM ab_test_records`).Scan(&count) == nil && count == 1
+	}, 5*time.Second, 10*time.Millisecond)
+	reloaded, err := NewABTestStoreWithDB(store.db)
+	require.NoError(t, err)
+	records := reloaded.ListRecent(1)
+	require.Len(t, records, 1)
+	record := records[0]
+	require.NotEmpty(t, record.RecordUID)
+	require.Equal(t, "test-model", record.Model)
+	require.Equal(t, "messages", record.ChannelKind)
+	require.Equal(t, "primary", record.PrimaryChannelUID)
+	require.Equal(t, http.StatusCreated, record.PrimaryStatusCode)
+	require.EqualValues(t, 44, record.PrimaryLatencyMs)
+	require.True(t, record.PrimarySuccess)
+	require.Equal(t, "shadow", record.ShadowChannelUID)
+	require.Equal(t, http.StatusAccepted, record.ShadowStatusCode)
+	require.True(t, record.ShadowSuccess)
+	require.Empty(t, record.ShadowError)
+	require.False(t, record.CreatedAt.IsZero())
+}
+
+func TestABTestSampler_ShadowTransportFailurePreservesPrimaryResult(t *testing.T) {
+	sampler, _ := newTestABTestSampler(t, true, 1)
+	sampler.client.Transport = modelImportRoundTrip(func(r *http.Request) (*http.Response, error) {
+		if r.Body != nil {
+			_ = r.Body.Close()
+		}
+		return nil, errors.New("shadow transport unavailable")
+	})
+	upstream := &config.UpstreamConfig{
+		ServiceType: "openai",
+		BaseURL:     "https://shadow.invalid",
+		APIKeys:     []string{"shadow-key"},
+	}
+	shadow := RoutingCandidate{ChannelUID: "shadow", ChannelKind: "messages"}
+	record := sampler.executeShadowHTTPRequest(t.Context(), &config.ConfigManager{}, upstream, shadow,
+		[]byte(`{"model":"test-model"}`), "test-model", "messages", "primary", http.StatusOK, 33)
+	require.NotNil(t, record)
+	require.True(t, record.PrimarySuccess)
+	require.EqualValues(t, 33, record.PrimaryLatencyMs)
+	require.Equal(t, "shadow", record.ShadowChannelUID)
+	require.False(t, record.ShadowSuccess)
+	require.Zero(t, record.ShadowStatusCode)
+	require.Contains(t, record.ShadowError, "shadow transport unavailable")
 }
 
 // ── ABTestStore 测试 ──
