@@ -579,8 +579,12 @@ func streamResponsesToChat(
 					writeChatSSEChunk(c, flusher, toolChunk)
 
 				case "response.completed":
-					// 提取 usage
-					if usage, ok := event["usage"].(map[string]interface{}); ok {
+					response, _ := event["response"].(map[string]interface{})
+					usage, _ := response["usage"].(map[string]interface{})
+					if usage == nil {
+						usage, _ = event["usage"].(map[string]interface{})
+					}
+					if usage != nil {
 						inputTokens, _ := usage["input_tokens"].(float64)
 						outputTokens, _ := usage["output_tokens"].(float64)
 						totalUsage = &types.Usage{
@@ -594,10 +598,8 @@ func streamResponsesToChat(
 						finishReason = "tool_calls"
 					}
 					// 检查 incomplete 状态
-					if respObj, ok := event["response"].(map[string]interface{}); ok {
-						if status, _ := respObj["status"].(string); status == "incomplete" {
-							finishReason = "length"
-						}
+					if status, _ := response["status"].(string); status == "incomplete" {
+						finishReason = "length"
 					}
 					finalChunk := map[string]interface{}{
 						"id":      chunkID,
@@ -742,13 +744,19 @@ func processClaudeChatStreamLine(c fiber.Ctx, flusher http.Flusher, model string
 			}},
 		}
 		if usage, ok := event["usage"].(map[string]interface{}); ok {
-			inputTokens, _ := usage["input_tokens"].(float64)
-			outputTokens, _ := usage["output_tokens"].(float64)
-			*totalUsage = &types.Usage{InputTokens: int(inputTokens), OutputTokens: int(outputTokens)}
+			if *totalUsage == nil {
+				*totalUsage = &types.Usage{}
+			}
+			if inputTokens, ok := usage["input_tokens"].(float64); ok {
+				(*totalUsage).InputTokens = int(inputTokens)
+			}
+			if outputTokens, ok := usage["output_tokens"].(float64); ok {
+				(*totalUsage).OutputTokens = int(outputTokens)
+			}
 			stopChunk["usage"] = map[string]interface{}{
-				"prompt_tokens":     int(inputTokens),
-				"completion_tokens": int(outputTokens),
-				"total_tokens":      int(inputTokens + outputTokens),
+				"prompt_tokens":     (*totalUsage).InputTokens,
+				"completion_tokens": (*totalUsage).OutputTokens,
+				"total_tokens":      (*totalUsage).InputTokens + (*totalUsage).OutputTokens,
 			}
 		}
 		chunkBytes, _ := json.Marshal(stopChunk)
