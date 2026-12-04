@@ -17,6 +17,7 @@ import (
 	"github.com/soulteary/yunqi/internal/errutil"
 	"github.com/soulteary/yunqi/internal/httpbridge"
 	"github.com/soulteary/yunqi/internal/metrics"
+	"github.com/stretchr/testify/require"
 )
 
 // waitForCapabilityJobsSettled 等待 job store 中所有 job 到达终态。
@@ -50,16 +51,24 @@ func waitForCapabilityJobsSettled(timeout time.Duration) {
 	}
 }
 
-// waitForCapabilityJobTerminal 轮询 job store 直到指定 job 到达终态或超时。
-func waitForCapabilityJobTerminal(jobID string, timeout time.Duration) {
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		if job, ok := capabilityJobs.get(jobID); ok &&
-			(job.Lifecycle == CapabilityLifecycleDone || job.Lifecycle == CapabilityLifecycleCancelled) {
-			return
+// A terminal result can be visible before the worker finishes its final writes.
+// The worker removes both lookup keys after those writes are complete.
+func waitForCapabilityJobCleanup(t *testing.T, jobID string) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		capabilityJobs.RLock()
+		defer capabilityJobs.RUnlock()
+		job := capabilityJobs.jobs[jobID]
+		if job == nil || job.Lifecycle != CapabilityLifecycleDone {
+			return false
 		}
-		time.Sleep(10 * time.Millisecond)
-	}
+		for _, activeJobID := range capabilityJobs.lookupKey {
+			if activeJobID == jobID {
+				return false
+			}
+		}
+		return true
+	}, 5*time.Second, 10*time.Millisecond, "capability job still active at cleanup: %s", jobID)
 }
 
 func resetCapabilityTestState() {
@@ -818,7 +827,7 @@ func TestResumedCancelledJob_ReturnsUpdatedState(t *testing.T) {
 	}
 
 	// 等待新 job 的后台 goroutine 结束，避免泄漏到下一个测试
-	waitForCapabilityJobTerminal(resp.JobID, 5*time.Second)
+	waitForCapabilityJobCleanup(t, resp.JobID)
 }
 
 func TestCapabilityPreviousJobReuse_ByIdentityAcrossChannels(t *testing.T) {
@@ -890,7 +899,7 @@ func TestCapabilityPreviousJobReuse_ByIdentityAcrossChannels(t *testing.T) {
 		t.Fatalf("runMode=%s, want reused_previous_results", resp.Job.RunMode)
 	}
 
-	waitForCapabilityJobTerminal(resp.Job.JobID, 5*time.Second)
+	waitForCapabilityJobCleanup(t, resp.Job.JobID)
 }
 
 func TestCapabilityRunningJobReuse_ByIdentityAcrossChannels(t *testing.T) {
