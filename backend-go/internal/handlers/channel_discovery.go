@@ -820,7 +820,7 @@ func buildDiscoveryToolCallProbeRequest(protocol, baseURL, probeModel string, ch
 		return buildResponsesCompatRequest(baseURL, buildResponsesToolCallProbeBody(probeModel), channel, apiKey)
 	case "gemini":
 		model := compatProbeModel("gemini-3.5-flash", probeModel)
-		return buildGeminiCompatRequest(baseURL, "/v1beta/models/"+model+":streamGenerateContent?alt=sse", buildGeminiToolCallProbeBody(), channel, apiKey)
+		return buildGeminiCompatRequest(baseURL, model, buildGeminiToolCallProbeBody(), channel, apiKey)
 	default:
 		return nil, fmt.Errorf("unsupported tool call probe protocol: %s", protocol)
 	}
@@ -836,7 +836,7 @@ func buildDiscoveryVisionProbeRequest(protocol, baseURL, probeModel string, chan
 		return buildResponsesCompatRequest(baseURL, buildResponsesVisionProbeBody(probeModel), channel, apiKey)
 	case "gemini":
 		model := compatProbeModel("gemini-3.5-flash", probeModel)
-		return buildGeminiCompatRequest(baseURL, "/v1beta/models/"+model+":streamGenerateContent?alt=sse", buildGeminiVisionProbeBody(), channel, apiKey)
+		return buildGeminiCompatRequest(baseURL, model, buildGeminiVisionProbeBody(), channel, apiKey)
 	default:
 		return nil, fmt.Errorf("unsupported vision probe protocol: %s", protocol)
 	}
