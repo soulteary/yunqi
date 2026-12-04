@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"testing/synctest"
+	"time"
 )
 
 func TestAsyncWriterShutdownPersistsPartialBatchExactlyOnce(t *testing.T) {
@@ -48,32 +50,59 @@ func TestAsyncWriterConcurrentShutdown(t *testing.T) {
 }
 
 func TestManagerCloseDrainsBeforeSharedDatabaseClose(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "shared.db")
-	store, err := NewProfileStore(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	trace, err := NewTraceStoreWithDB(store.DB())
-	if err != nil {
-		t.Fatal(err)
-	}
-	for i := 0; i < 11; i++ {
-		trace.writer.enqueue(fmt.Sprint(i), []byte(`{}`), priorityTerminal)
-	}
-	manager := &Manager{store: store, traceStore: trace}
-	if err := manager.Close(); err != nil {
-		t.Fatal(err)
-	}
-	reopened, err := NewProfileStore(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer reopened.Close()
-	var count int
-	if err := reopened.DB().QueryRow("SELECT COUNT(*) FROM autopilot_routing_traces").Scan(&count); err != nil {
-		t.Fatal(err)
-	}
-	if count != 11 {
-		t.Fatalf("persisted traces=%d want11", count)
-	}
+	// This exercises close ordering. The writer's wall-clock batch budget is
+	// tested separately so a slow shared runner cannot consume it here.
+	synctest.Test(t, func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "shared.db")
+		store, err := NewProfileStore(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		trace, err := NewTraceStoreWithDB(store.DB())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; i < 11; i++ {
+			trace.writer.enqueue(fmt.Sprint(i), []byte(`{}`), priorityTerminal)
+		}
+		manager := &Manager{store: store, traceStore: trace}
+		if err := manager.Close(); err != nil {
+			t.Fatal(err)
+		}
+		reopened, err := NewProfileStore(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer reopened.Close()
+		var count int
+		if err := reopened.DB().QueryRow("SELECT COUNT(*) FROM autopilot_routing_traces").Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		if count != 11 {
+			t.Fatalf("persisted traces=%d want11", count)
+		}
+	})
+}
+
+func TestAsyncWriterEndsBatchAfterWriteBudget(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		db := &delayedTraceDB{}
+		writer := &asyncWriter{db: db}
+		writer.flushBatch([]writeItem{
+			{traceUID: "first", data: []byte(`{}`)},
+			{traceUID: "second", data: []byte(`{}`)},
+		})
+		if db.callCount() != 1 || writer.Metrics().WriteSuccess != 1 {
+			t.Fatalf("expired batch should stop after its first write: calls=%d metrics=%+v", db.callCount(), writer.Metrics())
+		}
+	})
+}
+
+type delayedTraceDB struct {
+	mockTraceDB
+}
+
+func (db *delayedTraceDB) Exec(query string, args ...any) error {
+	time.Sleep(writeBatchDeadline + time.Millisecond)
+	return db.mockTraceDB.Exec(query, args...)
 }
