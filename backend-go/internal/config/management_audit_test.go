@@ -76,6 +76,8 @@ func TestManagementAuditFailureCannotPublishStateOrSuccess(t *testing.T) {
 	originalPath := cm.configFile
 	originalData, _ := os.ReadFile(originalPath)
 	state := cm.ManagementAuditSnapshot()
+	// Join the fixture watcher before redirecting the persistence path.
+	cm.CloseWatcher()
 	cm.configFile = t.TempDir() // read/write fails, even as a privileged CI user
 	err := cm.SetRacingEnabledAudited(auditTestContext("failed"), false)
 	cm.configFile = originalPath
@@ -369,6 +371,8 @@ func TestManagementAuditLogicalTransactionsRollbackOnce(t *testing.T) {
 			before, _ := json.Marshal(cm.GetConfig())
 			history := cm.ManagementAuditSnapshot()
 			path := cm.configFile
+			// Join the fixture watcher before redirecting the persistence path.
+			cm.CloseWatcher()
 			cm.configFile = t.TempDir()
 			input.Name = "second"
 			input.BaseURLs = []string{"https://second.example"}
@@ -444,6 +448,8 @@ func TestManagementAuditModelImportTransactionsKeepExplicitActorAndHistory(t *te
 	before, _ := json.Marshal(cm.GetConfig())
 	sequence := cm.ManagementAuditSnapshot().NextSequence
 	path := cm.configFile
+	// Join the fixture watcher before redirecting the persistence path.
+	cm.CloseWatcher()
 	cm.configFile = t.TempDir()
 	if _, err = cm.RemoveModelImportAudited(auditTestContext("failed-remove"), "import-channel", view.Revision, "admin", true); err == nil {
 		t.Fatal("failed removal succeeded")

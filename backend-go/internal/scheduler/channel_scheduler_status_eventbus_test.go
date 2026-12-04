@@ -16,11 +16,6 @@ func newTestSchedulerWithBus(t *testing.T, bus *eventbus.Bus) (*ChannelScheduler
 	t.Helper()
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
-	cm, err := config.NewConfigManager(cfgPath, "")
-	if err != nil {
-		t.Fatalf("new config manager: %v", err)
-	}
-	cm.SetEventBus(bus)
 
 	cfg := config.Config{
 		Upstream: []config.UpstreamConfig{{
@@ -33,19 +28,26 @@ func newTestSchedulerWithBus(t *testing.T, bus *eventbus.Bus) (*ChannelScheduler
 		}},
 		UpstreamModelCapabilities: map[string]config.UpstreamModelCapability{},
 	}
-	data, _ := json.MarshalIndent(cfg, "", "  ")
-	_ = os.WriteFile(cfgPath, data, 0644)
-	// NewConfigManager 构造函数会读取磁盘文件，覆盖内存默认值。
-	cm2, err := config.NewConfigManager(cfgPath, "")
+	data, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		t.Fatalf("marshal scheduler fixture: %v", err)
+	}
+	if err := os.WriteFile(cfgPath, data, 0o600); err != nil {
+		t.Fatalf("write scheduler fixture: %v", err)
+	}
+	cm, err := config.NewConfigManager(cfgPath, "")
 	if err != nil {
 		t.Fatalf("new config manager from disk: %v", err)
 	}
-	_ = cm.Close()
-	cm2.SetEventBus(bus)
+	cm.SetEventBus(bus)
 
-	sch := NewChannelScheduler(cm2, nil, nil, nil, nil, nil, nil, nil)
+	sch := NewChannelScheduler(cm, nil, nil, nil, nil, nil, nil, nil)
 	sch.SetEventBus(bus)
-	return sch, func() { _ = cm2.Close() }
+	return sch, func() {
+		sch.Stop()
+		sch.GetVectorsMetricsManager().Stop()
+		_ = cm.Close()
+	}
 }
 
 // TestSetChannelStatusByKind_PublishesStatusEvent 验证 scheduler 设置渠道状态时会发布 channel_status_changed。
@@ -116,6 +118,8 @@ func TestSetChannelStatusByKind_NilBus_NoPanic(t *testing.T) {
 
 	// 重新构造一个没有总线的 scheduler
 	schNoBus := NewChannelScheduler(sch.configManager, nil, nil, nil, nil, nil, nil, nil)
+	t.Cleanup(schNoBus.GetVectorsMetricsManager().Stop)
+	t.Cleanup(schNoBus.Stop)
 	if err := schNoBus.setChannelStatusByKind(0, ChannelKindMessages, "active", "manual"); err != nil {
 		t.Fatalf("setChannelStatusByKind 失败: %v", err)
 	}
@@ -129,11 +133,6 @@ func TestSetChannelStatusByKind_EmptyStatusDefaultsToActive(t *testing.T) {
 
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
-	cm, err := config.NewConfigManager(cfgPath, "")
-	if err != nil {
-		t.Fatalf("new config manager: %v", err)
-	}
-	cm.SetEventBus(bus)
 	cfg := config.Config{
 		Upstream: []config.UpstreamConfig{{
 			ChannelUID:  "ch-msg-2",
@@ -145,18 +144,23 @@ func TestSetChannelStatusByKind_EmptyStatusDefaultsToActive(t *testing.T) {
 		}},
 		UpstreamModelCapabilities: map[string]config.UpstreamModelCapability{},
 	}
-	data, _ := json.MarshalIndent(cfg, "", "  ")
-	_ = os.WriteFile(cfgPath, data, 0644)
-	// NewConfigManager 构造函数会读取磁盘文件，覆盖内存默认值。
-	cm2, err := config.NewConfigManager(cfgPath, "")
+	data, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		t.Fatalf("marshal scheduler fixture: %v", err)
+	}
+	if err := os.WriteFile(cfgPath, data, 0o600); err != nil {
+		t.Fatalf("write scheduler fixture: %v", err)
+	}
+	cm, err := config.NewConfigManager(cfgPath, "")
 	if err != nil {
 		t.Fatalf("new config manager from disk: %v", err)
 	}
-	_ = cm.Close()
-	cm2.SetEventBus(bus)
-	defer func() { _ = cm2.Close() }()
+	cm.SetEventBus(bus)
+	defer func() { _ = cm.Close() }()
 
-	sch := NewChannelScheduler(cm2, nil, nil, nil, nil, nil, nil, nil)
+	sch := NewChannelScheduler(cm, nil, nil, nil, nil, nil, nil, nil)
+	t.Cleanup(sch.GetVectorsMetricsManager().Stop)
+	t.Cleanup(sch.Stop)
 	sch.SetEventBus(bus)
 
 	if err := sch.setChannelStatusByKind(0, ChannelKindMessages, "disabled", "manual"); err != nil {
