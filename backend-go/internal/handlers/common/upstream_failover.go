@@ -2972,8 +2972,13 @@ func applySystemHeaderFilterToBody(body []byte, level providers.SystemHeaderFilt
 		return body, false
 	}
 
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.UseNumber()
 	var reqMap map[string]interface{}
-	if err := json.Unmarshal(body, &reqMap); err != nil {
+	if err := decoder.Decode(&reqMap); err != nil {
+		return body, false
+	}
+	if _, err := decoder.Token(); err != io.EOF {
 		return body, false
 	}
 
