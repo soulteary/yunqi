@@ -9,10 +9,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/soulteary/yunqi/internal/config"
 	"github.com/soulteary/yunqi/internal/httpbridge"
+	"github.com/stretchr/testify/require"
 )
 
 // ── 测试辅助 ──
@@ -38,7 +40,29 @@ func setupNewApiTestConfigManager(t *testing.T) *config.ConfigManager {
 	if err != nil {
 		t.Fatalf("创建 ConfigManager 失败: %v", err)
 	}
+	t.Cleanup(func() { require.NoError(t, cfgManager.Close()) })
 	return cfgManager
+}
+
+func newProvisioningTestDiscoveryRunner(t *testing.T) *AutoDiscoveryRunner {
+	t.Helper()
+	runner := NewAutoDiscoveryRunner(nil, nil)
+	t.Cleanup(func() {
+		defer runner.Stop()
+		// Provisioning starts discovery asynchronously. Wait for its config writes
+		// before the config manager, mock upstream, and temporary directory are closed.
+		require.Eventually(t, func() bool {
+			runner.mu.Lock()
+			defer runner.mu.Unlock()
+			for _, task := range runner.tasks {
+				if task.Status == DiscoveryStatusRunning {
+					return false
+				}
+			}
+			return true
+		}, runner.timeout+time.Second, 10*time.Millisecond, "provisioning discovery still running at cleanup")
+	})
+	return runner
 }
 
 // mockNewApiSite 启动一个模拟 new-api 站点，支持 verify + list/create token 流程。
@@ -217,7 +241,7 @@ func TestHandleNewApiProvision_FullFlow_CreateNewKey(t *testing.T) {
 		t.Fatalf("创建 store 失败: %v", err)
 	}
 	cfgManager := setupNewApiTestConfigManager(t)
-	runner := NewAutoDiscoveryRunner(nil, nil) // profile store/hub 为 nil，只验证渠道创建路径
+	runner := newProvisioningTestDiscoveryRunner(t) // profile store/hub 为 nil，只验证渠道创建路径
 	router := setupNewApiRouter(t, &NewApiRouteDeps{Store: store, CfgManager: cfgManager, Runner: runner})
 
 	reqBody := NewApiProvisionRequest{
@@ -334,7 +358,7 @@ func TestHandleNewApiProvision_UnprefixedKey_GetsSkPrefix(t *testing.T) {
 		t.Fatalf("创建 store 失败: %v", err)
 	}
 	cfgManager := setupNewApiTestConfigManager(t)
-	runner := NewAutoDiscoveryRunner(nil, nil)
+	runner := newProvisioningTestDiscoveryRunner(t)
 	router := setupNewApiRouter(t, &NewApiRouteDeps{Store: store, CfgManager: cfgManager, Runner: runner})
 
 	reqBody := NewApiProvisionRequest{
@@ -391,7 +415,7 @@ func TestHandleNewApiProvision_MergesIntoExistingChannel(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("预置渠道失败: %v", err)
 	}
-	runner := NewAutoDiscoveryRunner(nil, nil)
+	runner := newProvisioningTestDiscoveryRunner(t)
 	router := setupNewApiRouter(t, &NewApiRouteDeps{Store: store, CfgManager: cfgManager, Runner: runner})
 
 	reqBody := NewApiProvisionRequest{
@@ -480,7 +504,7 @@ func TestHandleNewApiProvision_MergeDeduplicatesKeys(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("预置渠道失败: %v", err)
 	}
-	runner := NewAutoDiscoveryRunner(nil, nil)
+	runner := newProvisioningTestDiscoveryRunner(t)
 	router := setupNewApiRouter(t, &NewApiRouteDeps{Store: store, CfgManager: cfgManager, Runner: runner})
 
 	reqBody := NewApiProvisionRequest{
@@ -536,7 +560,7 @@ func TestHandleNewApiProvision_MergePrefersActiveChannel(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("预置活跃渠道失败: %v", err)
 	}
-	runner := NewAutoDiscoveryRunner(nil, nil)
+	runner := newProvisioningTestDiscoveryRunner(t)
 	router := setupNewApiRouter(t, &NewApiRouteDeps{Store: store, CfgManager: cfgManager, Runner: runner})
 
 	reqBody := NewApiProvisionRequest{
@@ -857,7 +881,7 @@ func TestHandleNewApiProvision_ReuseExistingKey_Succeeds(t *testing.T) {
 	site := mockNewApiSite(t, defaultNewApiProvisionKeyNameForGroup("default"), "sk-existing-key", true)
 	store, _ := NewSubscriptionStoreWithDB(newTestDB(t))
 	cfgManager := setupNewApiTestConfigManager(t)
-	runner := NewAutoDiscoveryRunner(nil, nil)
+	runner := newProvisioningTestDiscoveryRunner(t)
 	router := setupNewApiRouter(t, &NewApiRouteDeps{Store: store, CfgManager: cfgManager, Runner: runner})
 
 	reqBody := NewApiProvisionRequest{
@@ -936,7 +960,7 @@ func TestHandleNewApiProvision_ReuseExistingKey_MaskedKey_ReturnsConflict(t *tes
 	site := mockNewApiSite(t, defaultNewApiProvisionKeyNameForGroup("default"), "", true)
 	store, _ := NewSubscriptionStoreWithDB(newTestDB(t))
 	cfgManager := setupNewApiTestConfigManager(t)
-	runner := NewAutoDiscoveryRunner(nil, nil)
+	runner := newProvisioningTestDiscoveryRunner(t)
 	router := setupNewApiRouter(t, &NewApiRouteDeps{Store: store, CfgManager: cfgManager, Runner: runner})
 
 	reqBody := NewApiProvisionRequest{
@@ -965,7 +989,7 @@ func TestHandleNewApiProvision_DuplicateSubscriptionUID_Rejected(t *testing.T) {
 	site := mockNewApiSite(t, "", "", true)
 	store, _ := NewSubscriptionStoreWithDB(newTestDB(t))
 	cfgManager := setupNewApiTestConfigManager(t)
-	runner := NewAutoDiscoveryRunner(nil, nil)
+	runner := newProvisioningTestDiscoveryRunner(t)
 	router := setupNewApiRouter(t, &NewApiRouteDeps{Store: store, CfgManager: cfgManager, Runner: runner})
 
 	existing := &SubscriptionProfile{
@@ -999,7 +1023,7 @@ func TestHandleNewApiProvision_InvalidChannelKind(t *testing.T) {
 	site := mockNewApiSite(t, "", "", true)
 	store, _ := NewSubscriptionStoreWithDB(newTestDB(t))
 	cfgManager := setupNewApiTestConfigManager(t)
-	runner := NewAutoDiscoveryRunner(nil, nil)
+	runner := newProvisioningTestDiscoveryRunner(t)
 	router := setupNewApiRouter(t, &NewApiRouteDeps{Store: store, CfgManager: cfgManager, Runner: runner})
 
 	reqBody := NewApiProvisionRequest{
@@ -1086,7 +1110,7 @@ func TestHandleNewApiProvision_SetsAccountUID(t *testing.T) {
 		t.Fatalf("创建 store 失败: %v", err)
 	}
 	cfgManager := setupNewApiTestConfigManager(t)
-	runner := NewAutoDiscoveryRunner(nil, nil)
+	runner := newProvisioningTestDiscoveryRunner(t)
 	router := setupNewApiRouter(t, &NewApiRouteDeps{Store: store, CfgManager: cfgManager, Runner: runner})
 
 	resp := provisionNewApiChannel(t, router, NewApiProvisionRequest{
@@ -1176,7 +1200,7 @@ func TestHandleNewApiProvision_DifferentSubscriptionsHaveDifferentAccountUIDs(t 
 		t.Fatalf("创建 store 失败: %v", err)
 	}
 	cfgManager := setupNewApiTestConfigManager(t)
-	runner := NewAutoDiscoveryRunner(nil, nil)
+	runner := newProvisioningTestDiscoveryRunner(t)
 	router := setupNewApiRouter(t, &NewApiRouteDeps{Store: store, CfgManager: cfgManager, Runner: runner})
 
 	respA := provisionNewApiChannel(t, router, NewApiProvisionRequest{

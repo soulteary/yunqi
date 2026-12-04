@@ -16,6 +16,12 @@ func TestUpdateAccountChannelsSyncsRemark(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	t.Cleanup(func() {
+		if err := cm.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+
 	const uid = "acct_remark_test"
 	card := func(kind, chUID string) UpstreamConfig {
 		return UpstreamConfig{
@@ -33,6 +39,7 @@ func TestUpdateAccountChannelsSyncsRemark(t *testing.T) {
 			Priority:          1,
 		}
 	}
+	cm.mu.Lock()
 	cm.config.Upstream = append(cm.config.Upstream, card("messages", "ch_m"))
 	cm.config.ResponsesUpstream = append(cm.config.ResponsesUpstream, card("responses", "ch_r"))
 	cm.config.LogicalChannels = append(cm.config.LogicalChannels, LogicalChannel{
@@ -41,6 +48,7 @@ func TestUpdateAccountChannelsSyncsRemark(t *testing.T) {
 		Remark:            "oldremark",
 		Kind:              "llm",
 	})
+	cm.mu.Unlock()
 
 	empty := ""
 	if err := cm.UpdateAccountChannels(uid, []AccountChannelUpdate{
@@ -50,10 +58,11 @@ func TestUpdateAccountChannelsSyncsRemark(t *testing.T) {
 		t.Fatalf("UpdateAccountChannels 失败: %v", err)
 	}
 
+	current := cm.GetConfig()
 	checks := map[string]string{
-		"messages 卡":  cm.config.Upstream[0].Remark,
-		"responses 卡": cm.config.ResponsesUpstream[0].Remark,
-		"逻辑渠道":        cm.config.LogicalChannels[0].Remark,
+		"messages 卡":  current.Upstream[0].Remark,
+		"responses 卡": current.ResponsesUpstream[0].Remark,
+		"逻辑渠道":        current.LogicalChannels[0].Remark,
 	}
 	for label, got := range checks {
 		if strings.TrimSpace(got) != "" {
@@ -66,13 +75,20 @@ func TestUpdateAccountChannelsSyncsRemark(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() {
+		if err := cm2.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	cm2.mu.Lock()
 	cm2.config.Upstream = append(cm2.config.Upstream, card("messages", "ch_m2"))
+	cm2.mu.Unlock()
 	if err := cm2.UpdateAccountChannels(uid, []AccountChannelUpdate{
 		{ChannelUID: "ch_m2", Name: "example-org", APIKeys: []string{"sk-k1"}},
 	}); err != nil {
 		t.Fatalf("UpdateAccountChannels(nil remark) 失败: %v", err)
 	}
-	if got := cm2.config.Upstream[0].Remark; got != "oldremark" {
+	if got := cm2.GetConfig().Upstream[0].Remark; got != "oldremark" {
 		t.Errorf("nil Remark 不应修改备注, got %q", got)
 	}
 }
