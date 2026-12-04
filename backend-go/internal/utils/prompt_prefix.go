@@ -214,7 +214,7 @@ func responsesPromptPrefix(req map[string]interface{}) (string, []string, []stri
 			return systemRole, system, parts
 		case "":
 			itemType := normalizeResponsesItemType(stringField(entry, "type"))
-			if itemType == "input_text" || itemType == "text" || itemType == "message" {
+			if itemType == "inputtext" || itemType == "text" || itemType == "message" {
 				return systemRole, system, parts
 			}
 		}
