@@ -45,8 +45,13 @@ func newResponsesTestRouter(t *testing.T, upstream config.UpstreamConfig, sessio
 
 func newResponsesTestRouterWithConversationTracker(t *testing.T, upstream config.UpstreamConfig, sessionManager *session.SessionManager, tracker *conversation.ConversationTracker) *fiber.App {
 	t.Helper()
+	return newResponsesTestRouterWithUpstreams(t, []config.UpstreamConfig{upstream}, sessionManager, tracker)
+}
 
-	cfgManager := setupResponsesTestConfigManager(t, []config.UpstreamConfig{upstream})
+func newResponsesTestRouterWithUpstreams(t *testing.T, upstreams []config.UpstreamConfig, sessionManager *session.SessionManager, tracker *conversation.ConversationTracker) *fiber.App {
+	t.Helper()
+
+	cfgManager := setupResponsesTestConfigManager(t, upstreams)
 	channelScheduler := scheduler.NewChannelScheduler(
 		cfgManager,
 		metrics.NewMetricsManager(),
