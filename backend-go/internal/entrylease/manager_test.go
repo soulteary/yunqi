@@ -190,12 +190,25 @@ func TestRedisRenewalAndLostNodeLeaseExpiry(t *testing.T) {
 		t.Fatalf("wrong cancellation cause %v", context.Cause(ctx))
 	}
 	lease.ParentDone()
-	time.Sleep(ttl)
-	recovered, _, err := second.Acquire(context.Background(), "team", 1, 0)
-	if err != nil {
-		t.Fatalf("orphan lease was not reclaimed: %v", err)
+	expiry, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		recovered, _, err := second.Acquire(expiry, "team", 1, 0)
+		if err == nil {
+			recovered.ParentDone()
+			return
+		}
+		if !errors.Is(err, ErrConcurrency) {
+			t.Fatalf("unexpected error while waiting for orphan lease reclamation: %v", err)
+		}
+		select {
+		case <-ticker.C:
+		case <-expiry.Done():
+			t.Fatalf("orphan lease was not reclaimed: %v", err)
+		}
 	}
-	recovered.ParentDone()
 }
 func TestRedisAcquireAndReleaseAreIdempotent(t *testing.T) {
 	newClient := isolatedRedis(t)
