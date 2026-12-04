@@ -51,16 +51,7 @@ func TestManagerPersistsSubscriptionCapabilitiesAndEndpointDrift(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	saved := reloadedSubscriptions.Get(linked.SubscriptionUID)
-	if saved == nil || saved.SharedCapability == nil {
-		t.Fatalf("persisted linked subscription missing shared capability: %#v", saved)
-	}
-	shared := saved.SharedCapability
-	if !slices.Equal(shared.ModelList, []string{"stable"}) || !shared.SupportsVision ||
-		shared.TotalEndpoints != 3 || shared.ConsistentCount != 2 ||
-		!slices.Equal(shared.InconsistentKeys, []string{divergent.EndpointUID}) {
-		t.Errorf("persisted shared capability = %+v", shared)
-	}
+	checkPersistedSharedCapability(t, reloadedSubscriptions.Get(linked.SubscriptionUID), divergent.EndpointUID)
 	if savedIdle := reloadedSubscriptions.Get(idle.SubscriptionUID); savedIdle == nil || savedIdle.SharedCapability != nil {
 		t.Errorf("idle subscription after unrelated probes = %#v", savedIdle)
 	}
@@ -73,6 +64,19 @@ func TestManagerPersistsSubscriptionCapabilitiesAndEndpointDrift(t *testing.T) {
 	checkPersistedSubscriptionEndpoint(t, reloadedEndpoints, second.EndpointUID, true, nil)
 	checkPersistedSubscriptionEndpoint(t, reloadedEndpoints, divergent.EndpointUID, true, []string{"preview", "stable", "视觉"})
 	checkPersistedSubscriptionEndpoint(t, reloadedEndpoints, unlinked.EndpointUID, false, nil)
+}
+
+func checkPersistedSharedCapability(t *testing.T, saved *SubscriptionProfile, divergentEndpointUID string) {
+	t.Helper()
+	if saved == nil || saved.SharedCapability == nil {
+		t.Fatalf("persisted linked subscription missing shared capability: %#v", saved)
+	}
+	shared := saved.SharedCapability
+	if !slices.Equal(shared.ModelList, []string{"stable"}) || !shared.SupportsVision ||
+		shared.TotalEndpoints != 3 || shared.ConsistentCount != 2 ||
+		!slices.Equal(shared.InconsistentKeys, []string{divergentEndpointUID}) {
+		t.Errorf("persisted shared capability = %+v", shared)
+	}
 }
 
 func checkPersistedSubscriptionEndpoint(t *testing.T, store *ProfileStore, endpointUID string, inherited bool, driftDetails []string) {
