@@ -3,6 +3,7 @@ package converters
 import (
 	"encoding/json"
 	"fmt"
+
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
 )
@@ -36,30 +37,34 @@ func structuredOutputFormat(raw []byte, target string, allowJSONObject bool) (js
 		}
 		return nil, fmt.Errorf("structured output mode json_object cannot be represented by %s", target)
 	case "json_schema":
-		options := format
-		if chat {
-			options = format.Get("json_schema")
-			if !options.IsObject() {
-				return nil, fmt.Errorf("json_schema must be an object")
-			}
-		}
-		if strict := options.Get("strict"); strict.Exists() && strict.Type != gjson.True && strict.Type != gjson.False {
-			return nil, fmt.Errorf("structured output strict must be a boolean")
-		}
-		if name := options.Get("name"); name.Exists() && name.Type != gjson.String {
-			return nil, fmt.Errorf("structured output name must be a string")
-		}
-		schema := format.Get("schema")
-		if chat {
-			schema = format.Get("json_schema.schema")
-		}
-		if !schema.IsObject() {
-			return nil, fmt.Errorf("structured output json_schema requires an object schema")
-		}
-		out := `{"type":"json_schema"}`
-		out, _ = sjson.SetRaw(out, "schema", schema.Raw)
-		return json.RawMessage(out), nil
+		return structuredSchemaFormat(format, chat)
 	default:
 		return nil, fmt.Errorf("structured output mode %q cannot be represented by %s", format.Get("type").String(), target)
 	}
+}
+
+func structuredSchemaFormat(format gjson.Result, chat bool) (json.RawMessage, error) {
+	options := format
+	if chat {
+		options = format.Get("json_schema")
+		if !options.IsObject() {
+			return nil, fmt.Errorf("json_schema must be an object")
+		}
+	}
+	if strict := options.Get("strict"); strict.Exists() && strict.Type != gjson.True && strict.Type != gjson.False {
+		return nil, fmt.Errorf("structured output strict must be a boolean")
+	}
+	if name := options.Get("name"); name.Exists() && name.Type != gjson.String {
+		return nil, fmt.Errorf("structured output name must be a string")
+	}
+	schema := format.Get("schema")
+	if chat {
+		schema = format.Get("json_schema.schema")
+	}
+	if !schema.IsObject() {
+		return nil, fmt.Errorf("structured output json_schema requires an object schema")
+	}
+	out := `{"type":"json_schema"}`
+	out, _ = sjson.SetRaw(out, "schema", schema.Raw)
+	return json.RawMessage(out), nil
 }

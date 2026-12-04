@@ -101,3 +101,25 @@ func TestSchemaLiteralValuesAreNotSchemaMetadata(t *testing.T) {
 		}
 	}
 }
+
+func TestSchemaConstraintViewPreservesNamedEntries(t *testing.T) {
+	var source map[string]interface{}
+	if err := json.Unmarshal([]byte(`{
+		"description":"root metadata",
+		"required":null,
+		"additionalProperties":true,
+		"properties":{
+			"description":{"const":"value","default":"metadata"},
+			"enum":{"enum":[{"title":"literal"}],"const":{"title":"also literal"}}
+		},
+		"$defs":{"examples":{"type":"string"}},
+		"definitions":{"metadata":{"type":"number"}}
+	}`), &source); err != nil {
+		t.Fatal(err)
+	}
+	got, err := json.Marshal(schemaConstraintView(source, false))
+	want := `{"$defs":{"examples":{"type":"string"}},"definitions":{"metadata":{"type":"number"}},"properties":{"description":{"enum":["value"]},"enum":{"const":{"title":"also literal"},"enum":[{"title":"literal"}]}}}`
+	if err != nil || string(got) != want {
+		t.Fatalf("constraint view = %s, err = %v; want %s", got, err, want)
+	}
+}
