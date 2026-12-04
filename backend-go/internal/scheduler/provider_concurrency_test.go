@@ -70,16 +70,16 @@ func TestSchedulerCallbacksCanUpdateProviders(t *testing.T) {
 						update()
 					}
 					return func(channels []ChannelInfo, _ func(ChannelInfo) *config.UpstreamConfig, _ func(ChannelInfo, *config.UpstreamConfig) bool) ([]ChannelInfo, error) {
-						if stage == "smart_filter" {
-							update()
+							if stage == "smart_filter" {
+								update()
+							}
+							return channels, nil
+						}, func(string) string {
+							if stage == "observer" {
+								update()
+							}
+							return "audit-trace"
 						}
-						return channels, nil
-					}, func(string) string {
-						if stage == "observer" {
-							update()
-						}
-						return "audit-trace"
-					}
 				})
 			case "model_resolver":
 				s.SetModelSupportResolverProvider(func(_ context.Context, _ ChannelKind, _ *config.UpstreamConfig, model string) (bool, string, string, string) {
