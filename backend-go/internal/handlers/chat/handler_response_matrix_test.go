@@ -39,8 +39,12 @@ func setupChatTestConfigManager(t *testing.T, upstream []config.UpstreamConfig) 
 
 func newChatTestRouter(t *testing.T, upstream config.UpstreamConfig) *fiber.App {
 	t.Helper()
+	return newChatTestRouterWithUpstreams(t, []config.UpstreamConfig{upstream})
+}
 
-	cfgManager := setupChatTestConfigManager(t, []config.UpstreamConfig{upstream})
+func newChatTestRouterWithUpstreams(t *testing.T, upstream []config.UpstreamConfig) *fiber.App {
+	t.Helper()
+	cfgManager := setupChatTestConfigManager(t, upstream)
 	channelScheduler := scheduler.NewChannelScheduler(
 		cfgManager,
 		metrics.NewMetricsManager(),
