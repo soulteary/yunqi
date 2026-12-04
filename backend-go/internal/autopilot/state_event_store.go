@@ -147,9 +147,12 @@ func (s *StateEventStore) ListBySubject(subject string, n int) []*eventbus.Event
 func (s *StateEventStore) loadRecent() error {
 	rows, err := s.db.Query(`
 SELECT uid, type, scope, subject, channel_kind, from_state, to_state, cause, payload_json, created_at
-FROM state_events
-ORDER BY created_at DESC
-LIMIT ?`, stateEventMaxRecords)
+FROM (
+    SELECT * FROM state_events
+    ORDER BY created_at DESC
+    LIMIT ?
+)
+ORDER BY created_at ASC`, stateEventMaxRecords)
 	if err != nil {
 		return err
 	}
