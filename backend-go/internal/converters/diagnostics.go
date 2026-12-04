@@ -239,38 +239,7 @@ func auditFunctionToolSchemas(before, after map[string]interface{}) []Conversion
 func schemaConstraintView(value interface{}, propertyNames bool) interface{} {
 	switch node := value.(type) {
 	case map[string]interface{}:
-		out := map[string]interface{}{}
-		for key, child := range node {
-			if !propertyNames {
-				switch key {
-				case "enum":
-					out[key] = child // enum entries are literal JSON, not schemas.
-					continue
-				case "description", "title", "examples", "$schema", "default":
-					continue
-				case "required":
-					if child == nil {
-						continue
-					}
-				case "additionalProperties":
-					if flag, ok := child.(bool); ok && flag {
-						continue
-					}
-				}
-				if key == "const" {
-					if _, present := node["enum"]; !present {
-						out["enum"] = []interface{}{child}
-						continue
-					}
-				}
-			}
-			if !propertyNames && key == "const" {
-				out[key] = child
-				continue
-			}
-			out[key] = schemaConstraintView(child, !propertyNames && (key == "properties" || key == "$defs" || key == "definitions"))
-		}
-		return out
+		return schemaConstraintObject(node, propertyNames)
 	case []interface{}:
 		out := make([]interface{}, len(node))
 		for index, child := range node {
@@ -280,4 +249,42 @@ func schemaConstraintView(value interface{}, propertyNames bool) interface{} {
 	default:
 		return value
 	}
+}
+
+func schemaConstraintObject(node map[string]interface{}, propertyNames bool) map[string]interface{} {
+	out := map[string]interface{}{}
+	for key, child := range node {
+		if propertyNames {
+			out[key] = schemaConstraintView(child, false)
+			continue
+		}
+		switch key {
+		case "enum":
+			out[key] = child // Enum entries are literal JSON values.
+			continue
+		case "const":
+			// Only synthesize an enum when the schema does not already define one.
+			if _, present := node["enum"]; !present {
+				out["enum"] = []interface{}{child}
+			} else {
+				out[key] = child
+			}
+			continue
+		case "description", "title", "examples", "$schema", "default":
+			continue
+		case "required":
+			if child == nil {
+				continue
+			}
+		case "additionalProperties":
+			if flag, ok := child.(bool); ok && flag {
+				continue
+			}
+		case "properties", "$defs", "definitions":
+			out[key] = schemaConstraintView(child, true)
+			continue
+		}
+		out[key] = schemaConstraintView(child, false)
+	}
+	return out
 }
