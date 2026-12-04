@@ -97,6 +97,8 @@ func TestManagementAuditFailureCannotPublishStateOrSuccess(t *testing.T) {
 }
 func TestManagementAuditCandidateCannotEraseOrForgeHistory(t *testing.T) {
 	cm := auditTestManager(t)
+	// Sequence assertions below describe the explicit audited writes.
+	cm.CloseWatcher()
 	if err := cm.SetRacingEnabledAudited(auditTestContext("one"), true); err != nil {
 		t.Fatal(err)
 	}
