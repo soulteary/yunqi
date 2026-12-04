@@ -67,8 +67,10 @@ func Configure(cfg Config) error {
 
 	globalStore.mu.Lock()
 	if globalStore.db != nil && globalStore.dbPath == dbPath {
+		oldTTL := globalStore.ttl
 		globalStore.ttl = ttl
 		if err := globalStore.cleanupExpiredLocked(time.Now()); err != nil {
+			globalStore.ttl = oldTTL
 			globalStore.mu.Unlock()
 			return err
 		}
@@ -91,22 +93,21 @@ func Configure(cfg Config) error {
 	oldDB := globalStore.db
 	oldDBPath := globalStore.dbPath
 	oldEntries := globalStore.entries
+	oldTTL := globalStore.ttl
 	globalStore.db = db
 	globalStore.dbPath = dbPath
 	globalStore.ttl = ttl
 	globalStore.entries = make(map[string]cacheEntry)
-	if err := globalStore.cleanupExpiredLocked(time.Now()); err != nil {
-		globalStore.db = oldDB
-		globalStore.dbPath = oldDBPath
-		globalStore.entries = oldEntries
-		globalStore.mu.Unlock()
-		_ = db.Close()
-		return err
+	now := time.Now()
+	err = globalStore.cleanupExpiredLocked(now)
+	if err == nil {
+		err = globalStore.loadValidEntriesLocked(now)
 	}
-	if err := globalStore.loadValidEntriesLocked(time.Now()); err != nil {
+	if err != nil {
 		globalStore.db = oldDB
 		globalStore.dbPath = oldDBPath
 		globalStore.entries = oldEntries
+		globalStore.ttl = oldTTL
 		globalStore.mu.Unlock()
 		_ = db.Close()
 		return err
