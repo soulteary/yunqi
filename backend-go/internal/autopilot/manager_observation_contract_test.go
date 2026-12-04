@@ -2,6 +2,7 @@ package autopilot
 
 import (
 	"net/http"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -10,7 +11,10 @@ import (
 )
 
 func TestManagerPersistsEventsFromWiredBus(t *testing.T) {
-	db := openStateHistoryDB(t)
+	profiles, err := NewProfileStore(filepath.Join(t.TempDir(), "manager-events.sqlite"))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, profiles.Close()) })
+	db := profiles.DB()
 	store, err := NewStateEventStoreWithDB(db)
 	require.NoError(t, err)
 	bus := eventbus.NewBus()
