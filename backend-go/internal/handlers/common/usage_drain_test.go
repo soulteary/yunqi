@@ -294,7 +294,8 @@ func TestUsageDrainByteLimitAndCloseAfterRead(t *testing.T) {
 }
 
 func TestUsageDrainPreservesNormalBytesAndOriginalDeadline(t *testing.T) {
-	client, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	// The deadline is part of the context contract, not a budget for parsing the large fixture.
+	client, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	req, _ := http.NewRequestWithContext(client, http.MethodPost, "https://example.invalid", strings.NewReader(`{"max_tokens":16}`))
 	request, state := prepareUsageDrainRequest(req, &config.EnvConfig{UsageDrainTimeoutMs: 99999, ServiceContext: context.Background()}, true, false)

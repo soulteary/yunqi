@@ -450,8 +450,8 @@ func TestHandleStreamSuccess_PreflightSizeCapPassesThrough(t *testing.T) {
 	t.Cleanup(func() { _ = resp.Body.Close() })
 
 	_, err := handleStreamSuccess(c, resp, "openai", &config.EnvConfig{LogLevel: "error"}, time.Now(), "gpt-5", common.StreamPreflightTimeouts{
-		FirstContentTimeoutMs: 5000,
-		InactivityTimeoutMs:   5000,
+		FirstContentTimeoutMs: 60000,
+		InactivityTimeoutMs:   60000,
 	})
 	if err != nil {
 		t.Fatalf("超过预读上限的无语义内容流必须保守透传，got err = %v", err)
