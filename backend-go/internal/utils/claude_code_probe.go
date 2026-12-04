@@ -59,7 +59,7 @@ func NewClaudeCodeProbeIdentityBlock() map[string]interface{} {
 // 返回值中的 session ID 必须传给 ApplyClaudeCodeProbeHeaders。
 func EnsureClaudeCodeProbeBody(body []byte) ([]byte, string) {
 	var payload map[string]interface{}
-	if err := json.Unmarshal(body, &payload); err != nil {
+	if err := json.Unmarshal(body, &payload); err != nil || payload == nil {
 		return body, uuid.NewString()
 	}
 
