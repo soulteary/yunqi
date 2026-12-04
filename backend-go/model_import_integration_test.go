@@ -48,6 +48,9 @@ func TestModelImportRealProxyAndModelsCacheBoundary(t *testing.T) {
 	}))
 	defer provider.Close()
 	a := newRouteTestApplication(t, true, "production")
+	// Keep the review generation tied to the explicit config writes below.
+	// This test exercises the proxy and catalog cache, not file reloads.
+	a.cfgManager.CloseWatcher()
 	a.envCfg.RequestTimeout = 10000
 	a.channelScheduler = scheduler.NewChannelScheduler(a.cfgManager, a.messagesMetricsManager, a.responsesMetricsManager, a.geminiMetricsManager, a.chatMetricsManager, a.imagesMetricsManager, session.NewTraceAffinityManager(), warmup.NewURLManager(time.Second, 1), a.vectorsMetricsManager)
 	if err := a.cfgManager.AddChatUpstream(config.UpstreamConfig{ChannelUID: "catalog", Name: "catalog", BaseURL: provider.URL, APIKeys: []string{"fake-provider"}, ServiceType: "openai", Status: "active", AllowUnknownContext: true}); err != nil {
