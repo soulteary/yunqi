@@ -118,6 +118,8 @@ func TestLogicalChannelTransactionRollsBackWhenFinalProtocolIsInvalid(t *testing
 
 func TestLogicalChannelTransactionKeepsImageAndVectorChannelsIsolated(t *testing.T) {
 	manager := newLogicalTestCM(t, nil)
+	// Compare snapshots produced by these transactions before any file reload.
+	manager.CloseWatcher()
 	for _, tc := range []struct {
 		kind      LogicalChannelKind
 		protocol  string
