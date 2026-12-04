@@ -3,6 +3,8 @@ package autopilot
 import (
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestRoutingWindowSeparatesAttemptsFromCompletedRequests(t *testing.T) {
@@ -33,40 +35,37 @@ func TestRoutingWindowSeparatesAttemptsFromCompletedRequests(t *testing.T) {
 			ActualChannelUID: tc.actual, Match: tc.match, FallbackUsed: tc.failOpen,
 		})
 		tc.outcome.CompletedAt = tc.completed
-		if err := store.RecordOutcome(tc.uid, tc.outcome); err != nil {
-			t.Fatalf("RecordOutcome(%s): %v", tc.uid, err)
-		}
+		require.NoError(t, store.RecordOutcome(tc.uid, tc.outcome), tc.uid)
 	}
 
 	summary, err := store.aggregateRoutingWindows(start, end, RoutingModeAuto)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !summary.FirstWindowAt.Equal(start) || !summary.LastWindowAt.Equal(start) {
-		t.Errorf("aggregated windows start %s and %s; want only %s", summary.FirstWindowAt, summary.LastWindowAt, start)
-	}
-	if summary.AttemptCount != 4 || summary.RequestCount != 2 || summary.SuccessCount != 1 || summary.FailureCount != 1 ||
-		summary.CancelledCount != 1 || summary.AttemptFailureCount != 1 {
-		t.Errorf("unexpected attempt and completion counts: %+v", summary)
-	}
-	if summary.ChannelFallbackCount != 1 || summary.FailOpenCount != 1 || summary.SuccessRate != 0.5 ||
-		summary.FallbackRate != 0.5 || summary.FailOpenRate != 0.5 {
-		t.Errorf("unexpected completed-request rates: %+v", summary)
-	}
-	if summary.LatencySampleCount != 2 || summary.FirstByteSampleCount != 1 || summary.P95LatencyMs != 120000 || summary.P95FirstByteLatencyMs != 1000 {
-		t.Errorf("unexpected latency sample counts and p95: %+v", summary)
-	}
+	require.NoError(t, err)
+	require.True(t, summary.FirstWindowAt.Equal(start), "first window = %s", summary.FirstWindowAt)
+	require.True(t, summary.LastWindowAt.Equal(start), "last window = %s", summary.LastWindowAt)
+	require.EqualValues(t, 4, summary.AttemptCount)
+	require.EqualValues(t, 2, summary.RequestCount)
+	require.EqualValues(t, 1, summary.SuccessCount)
+	require.EqualValues(t, 1, summary.FailureCount)
+	require.EqualValues(t, 1, summary.CancelledCount)
+	require.EqualValues(t, 1, summary.AttemptFailureCount)
+	require.EqualValues(t, 1, summary.ChannelFallbackCount)
+	require.EqualValues(t, 1, summary.FailOpenCount)
+	require.Equal(t, 0.5, summary.SuccessRate)
+	require.Equal(t, 0.5, summary.FallbackRate)
+	require.Equal(t, 0.5, summary.FailOpenRate)
+	require.EqualValues(t, 2, summary.LatencySampleCount)
+	require.EqualValues(t, 1, summary.FirstByteSampleCount)
+	require.EqualValues(t, 120000, summary.P95LatencyMs)
+	require.EqualValues(t, 1000, summary.P95FirstByteLatencyMs)
 
 	comparison, err := store.AggregateComparisonStats(start, end, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if comparison.ComparedCount != 2 || comparison.MatchedCount != 1 || comparison.MismatchCount != 1 || comparison.UncomparedCount != 3 {
-		t.Errorf("unexpected comparison states across the window: %+v", comparison)
-	}
+	require.NoError(t, err)
+	require.EqualValues(t, 2, comparison.ComparedCount)
+	require.EqualValues(t, 1, comparison.MatchedCount)
+	require.EqualValues(t, 1, comparison.MismatchCount)
+	require.EqualValues(t, 3, comparison.UncomparedCount)
 
 	empty, err := store.aggregateRoutingWindows(start, end, RoutingModeDryRun)
-	if err != nil || empty != (RoutingWindowSummary{}) {
-		t.Fatalf("summary for unrecorded mode = (%+v, %v), want empty", empty, err)
-	}
+	require.NoError(t, err)
+	require.Equal(t, RoutingWindowSummary{}, empty)
 }
