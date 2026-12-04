@@ -114,6 +114,9 @@ func TestModelImportRealProxyAndModelsCacheBoundary(t *testing.T) {
 
 func TestModelImportScopedAPIAndStaleReview(t *testing.T) {
 	a := newRouteTestApplication(t, true, "production")
+	// Keep revisions tied to the explicit API writes in this test. File reloads
+	// can otherwise migrate the synthetic routes between the read and write.
+	a.cfgManager.CloseWatcher()
 	for _, uid := range []string{"owned", "other"} {
 		if err := a.cfgManager.AddChatUpstream(config.UpstreamConfig{ChannelUID: uid, Name: uid, BaseURL: "https://private.invalid/" + uid, APIKeys: []string{"provider-secret"}, ServiceType: "openai", Status: "active"}); err != nil {
 			t.Fatal(err)
