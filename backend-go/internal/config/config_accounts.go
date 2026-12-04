@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 	"time"
 
@@ -69,24 +70,54 @@ func (cm *ConfigManager) GetManagedAccountCredential(accountUID, credentialUID s
 		}
 		for _, credential := range account.Credentials {
 			if credential.CredentialUID == credentialUID {
-				if credential.VolcengineAccessKey != nil {
-					pair := *credential.VolcengineAccessKey
-					credential.VolcengineAccessKey = &pair
-				}
-				if credential.MiMoConsole != nil {
-					console := *credential.MiMoConsole
-					credential.MiMoConsole = &console
-				}
-				if credential.CompshareConsole != nil {
-					console := *credential.CompshareConsole
-					credential.CompshareConsole = &console
-				}
-				credential.KimiConsole = cloneKimiConsoleCredential(credential.KimiConsole)
-				return credential, true
+				return cloneManagedAccountCredential(credential), true
 			}
 		}
 	}
 	return ManagedAccountCredential{}, false
+}
+
+func cloneManagedAccountCredential(credential ManagedAccountCredential) ManagedAccountCredential {
+	if credential.VolcengineAccessKey != nil {
+		pair := *credential.VolcengineAccessKey
+		pair.Usage = cloneVolcenginePlanUsage(pair.Usage)
+		pair.Plans = slices.Clone(pair.Plans)
+		for i := range pair.Plans {
+			pair.Plans[i].Usage = cloneVolcenginePlanUsage(pair.Plans[i].Usage)
+		}
+		credential.VolcengineAccessKey = &pair
+	}
+	if credential.MiMoConsole != nil {
+		console := *credential.MiMoConsole
+		credential.MiMoConsole = &console
+	}
+	if credential.CompshareConsole != nil {
+		console := *credential.CompshareConsole
+		credential.CompshareConsole = &console
+	}
+	credential.KimiConsole = cloneKimiConsoleCredential(credential.KimiConsole)
+	return credential
+}
+
+func cloneVolcenginePlanUsage(usage *VolcenginePlanUsage) *VolcenginePlanUsage {
+	if usage == nil {
+		return nil
+	}
+	clone := *usage
+	clone.FiveHour = cloneVolcenginePlanUsageWindow(usage.FiveHour)
+	clone.Daily = cloneVolcenginePlanUsageWindow(usage.Daily)
+	clone.Weekly = cloneVolcenginePlanUsageWindow(usage.Weekly)
+	clone.Monthly = cloneVolcenginePlanUsageWindow(usage.Monthly)
+	return &clone
+}
+
+func cloneVolcenginePlanUsageWindow(window *VolcenginePlanUsageWindow) *VolcenginePlanUsageWindow {
+	if window == nil {
+		return nil
+	}
+	clone := *window
+	clone.UsedPercent = cloneFloatPtr(window.UsedPercent)
+	return &clone
 }
 
 func cloneKimiConsoleCredential(source *KimiConsoleCredential) *KimiConsoleCredential {
@@ -492,8 +523,7 @@ func (cm *ConfigManager) ResolveVolcenginePlanUsage(accountUID, credentialUID st
 			if credentialUID != "" && credential.CredentialUID != credentialUID {
 				continue
 			}
-			usage := *credential.VolcengineAccessKey.Usage
-			return &usage
+			return cloneVolcenginePlanUsage(credential.VolcengineAccessKey.Usage)
 		}
 		return nil
 	}

@@ -1571,22 +1571,7 @@ func (cm *ConfigManager) GetConfig() Config {
 			cloned.ManagedAccounts[i] = account
 			cloned.ManagedAccounts[i].Credentials = make([]ManagedAccountCredential, len(account.Credentials))
 			for j, credential := range account.Credentials {
-				cloned.ManagedAccounts[i].Credentials[j] = credential
-				if credential.VolcengineAccessKey != nil {
-					pair := *credential.VolcengineAccessKey
-					cloned.ManagedAccounts[i].Credentials[j].VolcengineAccessKey = &pair
-				}
-				if credential.MiMoConsole != nil {
-					console := *credential.MiMoConsole
-					cloned.ManagedAccounts[i].Credentials[j].MiMoConsole = &console
-				}
-				if credential.CompshareConsole != nil {
-					console := *credential.CompshareConsole
-					cloned.ManagedAccounts[i].Credentials[j].CompshareConsole = &console
-				}
-				if credential.KimiConsole != nil {
-					cloned.ManagedAccounts[i].Credentials[j].KimiConsole = cloneKimiConsoleCredential(credential.KimiConsole)
-				}
+				cloned.ManagedAccounts[i].Credentials[j] = cloneManagedAccountCredential(credential)
 			}
 		}
 	}
