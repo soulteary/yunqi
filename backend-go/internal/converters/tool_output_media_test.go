@@ -232,3 +232,46 @@ func TestGeminiNativeMissingIDWithoutMatchingCallIsRejected(t *testing.T) {
 		}
 	}
 }
+
+func TestGeminiToolMediaResolvesNestedFilesAndNativeSources(t *testing.T) {
+	var output []interface{}
+	raw := `[
+		{"type":"input_file","filename":"outer.png","file":{"file_url":"gs://example/report","filename":"inner.pdf"}},
+		{"type":"image","image_url":{"url":"https://example.test/placeholder.png"},"source":{"type":"base64","media_type":"image/png","data":"YQ=="}}
+	]`
+	if err := json.Unmarshal([]byte(raw), &output); err != nil {
+		t.Fatal(err)
+	}
+	payload, parts, err := geminiToolOutputMedia(output)
+	if err != nil || len(parts) != 2 {
+		t.Fatalf("converted parts = %#v, error = %v", parts, err)
+	}
+	if file := parts[0].FileData; file == nil || file.MimeType != "application/pdf" || file.FileURI != "gs://example/report" {
+		t.Fatalf("nested file = %#v", file)
+	}
+	if image := parts[1].InlineData; image == nil || image.MimeType != "image/png" || image.Data != "YQ==" {
+		t.Fatalf("native image = %#v", image)
+	}
+	encoded, err := json.Marshal(payload)
+	if err != nil || gjson.GetBytes(encoded, "media.0.filename").String() != "inner.pdf" {
+		t.Fatalf("media metadata = %s, error = %v", encoded, err)
+	}
+}
+
+func TestChatToolFileKeepsInlineDataAndURLFallback(t *testing.T) {
+	var output []interface{}
+	raw := `[
+		{"type":"document","filename":"old.txt","title":"report.pdf","source":{"type":"base64","media_type":"application/pdf","data":"YQ=="}},
+		{"type":"input_file","file_url":"https://example.test/report.pdf"}
+	]`
+	if err := json.Unmarshal([]byte(raw), &output); err != nil {
+		t.Fatal(err)
+	}
+	_, media := chatToolOutput(output)
+	payload, err := json.Marshal(media)
+	if err != nil || gjson.GetBytes(payload, "0.file.file_data").String() != "data:application/pdf;base64,YQ==" ||
+		gjson.GetBytes(payload, "0.file.filename").String() != "report.pdf" ||
+		gjson.GetBytes(payload, "1.text").String() != "Tool file URL: https://example.test/report.pdf" {
+		t.Fatalf("media = %s, error = %v", payload, err)
+	}
+}

@@ -3,12 +3,13 @@ package converters
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/soulteary/yunqi/internal/types"
-	"github.com/tidwall/gjson"
 	"mime"
 	"net/url"
 	"path"
 	"strings"
+
+	"github.com/soulteary/yunqi/internal/types"
+	"github.com/tidwall/gjson"
 )
 
 // chatToolOutput separates media into a following user message because Chat's
@@ -53,30 +54,7 @@ func chatToolOutput(output interface{}) (string, []interface{}) {
 			}
 		case "input_file", "file", "document":
 			recognized = true
-			file := map[string]interface{}{}
-			if nested, ok := part["file"].(map[string]interface{}); ok {
-				for key, value := range nested {
-					file[key] = value
-				}
-			}
-			for _, key := range []string{"file_data", "filename", "file_id"} {
-				if value, present := part[key]; present {
-					file[key] = value
-				}
-			}
-			if source, ok := part["source"].(map[string]interface{}); ok && source["type"] == "base64" {
-				mime, _ := source["media_type"].(string)
-				data, _ := source["data"].(string)
-				file["file_data"] = "data:" + mime + ";base64," + data
-				if title, ok := part["title"].(string); ok {
-					file["filename"] = title
-				}
-			}
-			if url, ok := part["file_url"].(string); ok && url != "" {
-				media = append(media, map[string]interface{}{"type": "text", "text": "Tool file URL: " + url})
-				continue
-			}
-			media = append(media, map[string]interface{}{"type": "file", "file": file})
+			media = append(media, chatToolFile(part))
 		default:
 			raw, _ := json.Marshal(part)
 			texts = append(texts, string(raw))
@@ -87,6 +65,32 @@ func chatToolOutput(output interface{}) (string, []interface{}) {
 		return string(raw), nil
 	}
 	return strings.Join(texts, "\n"), media
+}
+
+func chatToolFile(part map[string]interface{}) map[string]interface{} {
+	file := map[string]interface{}{}
+	if nested, ok := part["file"].(map[string]interface{}); ok {
+		for key, value := range nested {
+			file[key] = value
+		}
+	}
+	for _, key := range []string{"file_data", "filename", "file_id"} {
+		if value, present := part[key]; present {
+			file[key] = value
+		}
+	}
+	if source, ok := part["source"].(map[string]interface{}); ok && source["type"] == "base64" {
+		mime, _ := source["media_type"].(string)
+		data, _ := source["data"].(string)
+		file["file_data"] = "data:" + mime + ";base64," + data
+		if title, ok := part["title"].(string); ok {
+			file["filename"] = title
+		}
+	}
+	if url, ok := part["file_url"].(string); ok && url != "" {
+		return map[string]interface{}{"type": "text", "text": "Tool file URL: " + url}
+	}
+	return map[string]interface{}{"type": "file", "file": file}
 }
 
 func expandChatToolOutputMedia(messages []map[string]interface{}) []map[string]interface{} {
@@ -226,69 +230,16 @@ func geminiToolOutputMedia(output interface{}) (interface{}, []types.GeminiFunct
 		kind, _ := block["type"].(string)
 		switch kind {
 		case "input_image", "image_url", "image", "input_file", "file", "document":
-			address := ""
-			mimeType, _ := block["mime_type"].(string)
-			filename, _ := block["filename"].(string)
-			if image, ok := block["image_url"].(string); ok {
-				address = image
-			}
-			if image, ok := block["image_url"].(map[string]interface{}); ok {
-				address, _ = image["url"].(string)
-			}
-			source := block
-			if file, ok := block["file"].(map[string]interface{}); ok {
-				source = file
-			}
-			if data, ok := source["file_data"].(string); ok {
-				address = data
-			}
-			if uri, ok := source["file_url"].(string); ok && address == "" {
-				address = uri
-			}
-			if value, ok := source["filename"].(string); ok {
-				filename = value
-			}
-			if native, ok := block["source"].(map[string]interface{}); ok {
-				if value, ok := native["media_type"].(string); ok {
-					mimeType = value
-				}
-				if native["type"] == "base64" {
-					data, _ := native["data"].(string)
-					address = "data:" + mimeType + ";base64," + data
-				} else {
-					address, _ = native["url"].(string)
-				}
-			}
-			if address == "" {
-				return nil, nil, fmt.Errorf("Gemini tool media requires inline data or a URL; provider file IDs are not portable")
-			}
+			media := resolveGeminiToolMedia(block)
 			name := fmt.Sprintf("tool_media_%d", len(parts))
-			if header, data, ok := strings.Cut(address, ","); ok && strings.HasPrefix(header, "data:") && strings.HasSuffix(header, ";base64") {
-				mimeType = strings.TrimSuffix(strings.TrimPrefix(header, "data:"), ";base64")
-				if mimeType == "" || data == "" {
-					return nil, nil, fmt.Errorf("Gemini tool inline media requires MIME and data")
-				}
-				parts = append(parts, types.GeminiFunctionResponsePart{InlineData: &types.GeminiInlineData{MimeType: mimeType, Data: data, DisplayName: name}})
-			} else {
-				parsed, err := url.Parse(address)
-				if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https" && parsed.Scheme != "gs") {
-					return nil, nil, fmt.Errorf("Gemini tool media requires a data URL or portable URI")
-				}
-				if mimeType == "" {
-					mimeType = mime.TypeByExtension(path.Ext(filename))
-					if mimeType == "" {
-						mimeType = mime.TypeByExtension(path.Ext(parsed.Path))
-					}
-					mimeType = strings.Split(mimeType, ";")[0]
-				}
-				if mimeType == "" || strings.Contains(mimeType, "*") {
-					return nil, nil, fmt.Errorf("Gemini tool media URL requires a MIME type or a recognized file extension")
-				}
-				parts = append(parts, types.GeminiFunctionResponsePart{FileData: &types.GeminiFileData{FileURI: address, MimeType: mimeType, DisplayName: name}})
+			part, err := media.responsePart(name)
+			if err != nil {
+				return nil, nil, err
 			}
+			parts = append(parts, part)
 			ref := map[string]interface{}{"$ref": name}
-			if filename != "" {
-				ref["filename"] = filename
+			if media.filename != "" {
+				ref["filename"] = media.filename
 			}
 			refs = append(refs, ref)
 		case "input_text", "output_text", "text":
@@ -304,6 +255,80 @@ func geminiToolOutputMedia(output interface{}) (interface{}, []types.GeminiFunct
 		return buildGeminiFunctionResponsePayload(output), nil, nil
 	}
 	return map[string]interface{}{"output": strings.Join(text, "\n"), "media": refs}, parts, nil
+}
+
+type geminiToolMedia struct {
+	address  string
+	mimeType string
+	filename string
+}
+
+// resolveGeminiToolMedia applies the existing field precedence before the
+// provider-specific checks for inline data or portable remote media.
+func resolveGeminiToolMedia(block map[string]interface{}) geminiToolMedia {
+	address := ""
+	mimeType, _ := block["mime_type"].(string)
+	filename, _ := block["filename"].(string)
+	if image, ok := block["image_url"].(string); ok {
+		address = image
+	}
+	if image, ok := block["image_url"].(map[string]interface{}); ok {
+		address, _ = image["url"].(string)
+	}
+	source := block
+	if file, ok := block["file"].(map[string]interface{}); ok {
+		source = file
+	}
+	if data, ok := source["file_data"].(string); ok {
+		address = data
+	}
+	if uri, ok := source["file_url"].(string); ok && address == "" {
+		address = uri
+	}
+	if value, ok := source["filename"].(string); ok {
+		filename = value
+	}
+	if native, ok := block["source"].(map[string]interface{}); ok {
+		if value, ok := native["media_type"].(string); ok {
+			mimeType = value
+		}
+		if native["type"] == "base64" {
+			data, _ := native["data"].(string)
+			address = "data:" + mimeType + ";base64," + data
+		} else {
+			address, _ = native["url"].(string)
+		}
+	}
+	return geminiToolMedia{address: address, mimeType: mimeType, filename: filename}
+}
+
+func (m geminiToolMedia) responsePart(name string) (types.GeminiFunctionResponsePart, error) {
+	if m.address == "" {
+		return types.GeminiFunctionResponsePart{}, fmt.Errorf("Gemini tool media requires inline data or a URL; provider file IDs are not portable")
+	}
+	if header, data, ok := strings.Cut(m.address, ","); ok && strings.HasPrefix(header, "data:") && strings.HasSuffix(header, ";base64") {
+		mimeType := strings.TrimSuffix(strings.TrimPrefix(header, "data:"), ";base64")
+		if mimeType == "" || data == "" {
+			return types.GeminiFunctionResponsePart{}, fmt.Errorf("Gemini tool inline media requires MIME and data")
+		}
+		return types.GeminiFunctionResponsePart{InlineData: &types.GeminiInlineData{MimeType: mimeType, Data: data, DisplayName: name}}, nil
+	}
+	parsed, err := url.Parse(m.address)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https" && parsed.Scheme != "gs") {
+		return types.GeminiFunctionResponsePart{}, fmt.Errorf("Gemini tool media requires a data URL or portable URI")
+	}
+	mimeType := m.mimeType
+	if mimeType == "" {
+		mimeType = mime.TypeByExtension(path.Ext(m.filename))
+		if mimeType == "" {
+			mimeType = mime.TypeByExtension(path.Ext(parsed.Path))
+		}
+		mimeType = strings.Split(mimeType, ";")[0]
+	}
+	if mimeType == "" || strings.Contains(mimeType, "*") {
+		return types.GeminiFunctionResponsePart{}, fmt.Errorf("Gemini tool media URL requires a MIME type or a recognized file extension")
+	}
+	return types.GeminiFunctionResponsePart{FileData: &types.GeminiFileData{FileURI: m.address, MimeType: mimeType, DisplayName: name}}, nil
 }
 
 func geminiFunctionResponseOutput(response *types.GeminiFunctionResponse) interface{} {
