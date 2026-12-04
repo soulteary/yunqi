@@ -209,7 +209,7 @@ func (s *TimeBucketStore) Record(
 	}
 }
 
-// GetBuckets 返回 endpointUID 最近 n 个桶（时间正序）。
+// GetBuckets 返回 endpointUID 最近 n 个桶的快照（时间正序）。
 // 桶数量不足 n 时返回实际数量。
 func (s *TimeBucketStore) GetBuckets(endpointUID string, n int) []*TimeBucketMetrics {
 	s.mu.RLock()
@@ -219,7 +219,13 @@ func (s *TimeBucketStore) GetBuckets(endpointUID string, n int) []*TimeBucketMet
 	if ring == nil {
 		return nil
 	}
-	return ring.GetLastN(n)
+	buckets := ring.GetLastN(n)
+	snapshots := make([]TimeBucketMetrics, len(buckets))
+	for i, bucket := range buckets {
+		snapshots[i] = *bucket
+		buckets[i] = &snapshots[i]
+	}
+	return buckets
 }
 
 // alignToBucket 将时间对齐到 15 分钟桶的起始时间（向下取整）。
