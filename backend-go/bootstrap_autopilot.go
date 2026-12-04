@@ -79,33 +79,7 @@ func (a *application) initAutopilot() {
 				a.autopilotManager.WireSmartRouter()
 				log.Printf("[Autopilot-Init] SmartRouter advisor + localRuntimeStore 已注入")
 
-				// 模型熔断探针：SmartRouter 精确模型运行期否决判定用
-				// （按 channelKind 路由到对应 MetricsManager，镜像下方 healthCheck 的逐类 tracker 解析）。
-				smartRouter.SetModelCircuitProbe(func(channelKind, channelUID, apiKey, model string) bool {
-					var mgr *metrics.MetricsManager
-					switch channelKind {
-					case "messages":
-						mgr = a.messagesMetricsManager
-					case "responses":
-						mgr = a.responsesMetricsManager
-					case "gemini":
-						mgr = a.geminiMetricsManager
-					case "chat":
-						mgr = a.chatMetricsManager
-					case "images":
-						mgr = a.imagesMetricsManager
-					case "vectors":
-						mgr = a.vectorsMetricsManager
-					}
-					if mgr == nil {
-						return false
-					}
-					tracker := mgr.ModelCircuit()
-					if tracker == nil {
-						return false
-					}
-					return tracker.IsModelCircuitOpen(channelUID, metrics.ModelCircuitKeyHash(apiKey), model)
-				})
+				a.wireAutopilotModelCircuitProbe(smartRouter)
 
 				log.Printf("[Autopilot-Init] SmartRouter 已初始化 (Autopilot 自动运行)")
 
@@ -124,41 +98,7 @@ func (a *application) initAutopilot() {
 					a.quotaManager.UpdateFromUpstreamSignal(channelUID, endpointUID, serviceType, headers)
 				})
 
-				// 限速发现器配置接线：从 AutopilotRouting.RateLimitDiscovery 映射到 Discoverer 参数。
-				// 配置热重载时同步刷新；PassiveAimdEnabled=false 时仍展示 header 信号但不执行 AIMD。
-				applyRateLimitDiscoveryConfig := func() {
-					disc := a.autopilotManager.RateLimitDiscoverer()
-					if disc == nil {
-						return
-					}
-					rlCfg := a.cfgManager.GetAutopilotRouting().RateLimitDiscovery
-					discCfg := autopilot.RateLimitDiscovererConfig{
-						PassiveAimdEnabled: rlCfg.PassiveAimdEnabled,
-					}
-					if rlCfg.MinRpm > 0 {
-						discCfg.MinRPM = rlCfg.MinRpm
-					}
-					if rlCfg.MaxAutoRpm > 0 {
-						discCfg.MaxAutoRPM = rlCfg.MaxAutoRpm
-					}
-					if rlCfg.MaxAutoConcurrent > 0 {
-						discCfg.MaxAutoConcurrent = rlCfg.MaxAutoConcurrent
-					}
-					if rlCfg.ConfidenceThreshold > 0 {
-						discCfg.ConfidenceThreshold = rlCfg.ConfidenceThreshold
-					}
-					if rlCfg.IncreaseIntervalMinutes > 0 {
-						discCfg.AIMDIncreaseInterval = time.Duration(rlCfg.IncreaseIntervalMinutes) * time.Minute
-					}
-					if rlCfg.IncreaseStepPercent > 0 {
-						discCfg.AIMDIncreasePercent = float64(rlCfg.IncreaseStepPercent)
-					}
-					disc.UpdateConfig(discCfg)
-				}
-				applyRateLimitDiscoveryConfig()
-				a.cfgManager.RegisterOnConfigChange(func(_ config.Config) {
-					applyRateLimitDiscoveryConfig()
-				})
+				a.wireAutopilotRateLimitDiscovery()
 
 				// Phase 4 Item 8: A/B 测试（低比例统计抽样双发）
 				// 默认关闭（Enabled=false），需显式 opt-in。
@@ -210,4 +150,72 @@ func (a *application) initAutopilot() {
 			}
 		}
 	}
+}
+
+func (a *application) wireAutopilotModelCircuitProbe(smartRouter *autopilot.SmartRouter) {
+	// 模型熔断探针：SmartRouter 精确模型运行期否决判定用
+	// （按 channelKind 路由到对应 MetricsManager，镜像下方 healthCheck 的逐类 tracker 解析）。
+	smartRouter.SetModelCircuitProbe(func(channelKind, channelUID, apiKey, model string) bool {
+		var mgr *metrics.MetricsManager
+		switch channelKind {
+		case "messages":
+			mgr = a.messagesMetricsManager
+		case "responses":
+			mgr = a.responsesMetricsManager
+		case "gemini":
+			mgr = a.geminiMetricsManager
+		case "chat":
+			mgr = a.chatMetricsManager
+		case "images":
+			mgr = a.imagesMetricsManager
+		case "vectors":
+			mgr = a.vectorsMetricsManager
+		}
+		if mgr == nil {
+			return false
+		}
+		tracker := mgr.ModelCircuit()
+		if tracker == nil {
+			return false
+		}
+		return tracker.IsModelCircuitOpen(channelUID, metrics.ModelCircuitKeyHash(apiKey), model)
+	})
+}
+
+func (a *application) wireAutopilotRateLimitDiscovery() {
+	// 限速发现器配置接线：从 AutopilotRouting.RateLimitDiscovery 映射到 Discoverer 参数。
+	// 配置热重载时同步刷新；PassiveAimdEnabled=false 时仍展示 header 信号但不执行 AIMD。
+	applyRateLimitDiscoveryConfig := func() {
+		disc := a.autopilotManager.RateLimitDiscoverer()
+		if disc == nil {
+			return
+		}
+		rlCfg := a.cfgManager.GetAutopilotRouting().RateLimitDiscovery
+		discCfg := autopilot.RateLimitDiscovererConfig{
+			PassiveAimdEnabled: rlCfg.PassiveAimdEnabled,
+		}
+		if rlCfg.MinRpm > 0 {
+			discCfg.MinRPM = rlCfg.MinRpm
+		}
+		if rlCfg.MaxAutoRpm > 0 {
+			discCfg.MaxAutoRPM = rlCfg.MaxAutoRpm
+		}
+		if rlCfg.MaxAutoConcurrent > 0 {
+			discCfg.MaxAutoConcurrent = rlCfg.MaxAutoConcurrent
+		}
+		if rlCfg.ConfidenceThreshold > 0 {
+			discCfg.ConfidenceThreshold = rlCfg.ConfidenceThreshold
+		}
+		if rlCfg.IncreaseIntervalMinutes > 0 {
+			discCfg.AIMDIncreaseInterval = time.Duration(rlCfg.IncreaseIntervalMinutes) * time.Minute
+		}
+		if rlCfg.IncreaseStepPercent > 0 {
+			discCfg.AIMDIncreasePercent = float64(rlCfg.IncreaseStepPercent)
+		}
+		disc.UpdateConfig(discCfg)
+	}
+	applyRateLimitDiscoveryConfig()
+	a.cfgManager.RegisterOnConfigChange(func(_ config.Config) {
+		applyRateLimitDiscoveryConfig()
+	})
 }
