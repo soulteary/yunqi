@@ -408,6 +408,7 @@ func streamResponsesToChat(
 	var currentToolCallID string
 	var currentToolSeq int
 	var currentToolName string
+	var currentEventType string
 	chunkID := fmt.Sprintf("chatcmpl-resp-%d", time.Now().UnixNano())
 	// 无限重复循环扫描：同一短语/段落无限复述时中止流并强制熔断该渠道模型。
 	repetitionScanner := &common.RepetitionLoopScanner{}
@@ -448,11 +449,15 @@ func streamResponsesToChat(
 			remainder = lines[len(lines)-1]
 			lines = lines[:len(lines)-1]
 
-			var currentEventType string
 			repetitionHit := false
 			for _, line := range lines {
 				if repetitionHit {
 					break
+				}
+				line = strings.TrimSuffix(line, "\r")
+				if line == "" {
+					currentEventType = ""
+					continue
 				}
 				// 记录 event: 行
 				if strings.HasPrefix(line, "event: ") {
