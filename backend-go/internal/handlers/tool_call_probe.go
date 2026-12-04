@@ -104,7 +104,7 @@ func buildCapabilityToolCallProbeRequest(protocol, baseURL, actualModel string, 
 		return buildResponsesCompatRequest(baseURL, buildResponsesToolCallProbeBody(actualModel), channel, apiKey)
 	case "gemini":
 		model := compatProbeModel("gemini-3.5-flash", actualModel)
-		return buildGeminiCompatRequest(baseURL, "/v1beta/models/"+model+":streamGenerateContent?alt=sse", buildGeminiToolCallProbeBody(), channel, apiKey)
+		return buildGeminiCompatRequest(baseURL, model, buildGeminiToolCallProbeBody(), channel, apiKey)
 	default:
 		return nil, fmt.Errorf("unsupported tool call probe protocol: %s", protocol)
 	}

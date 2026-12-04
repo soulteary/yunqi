@@ -332,7 +332,7 @@ func probeBaseURLCandidateWithModel(channel *config.UpstreamConfig, channelKind,
 	switch protocol {
 	case "gemini":
 		model := compatProbeModel("gemini-3.5-flash", probeModel)
-		req, err = buildGeminiCompatRequest(baseURL, "/v1beta/models/"+model+":streamGenerateContent?alt=sse", buildGeminiCompatProbeBody(), &candidate, apiKey)
+		req, err = buildGeminiCompatRequest(baseURL, model, buildGeminiCompatProbeBody(), &candidate, apiKey)
 	case "chat":
 		req, err = buildOpenAIChatCompatRequest(baseURL, buildOpenAIChatCompatProbeBody(probeModel), &candidate, apiKey)
 	case "responses":
@@ -579,9 +579,7 @@ func diagnoseGeminiChannelWithModel(channel *config.UpstreamConfig, apiKey, base
 
 	probeModel = compatProbeModel("gemini-3.5-flash", probeModel)
 	body := buildGeminiCompatProbeBody()
-	endpoint := "/v1beta/models/" + probeModel + ":streamGenerateContent?alt=sse"
-
-	req, err := buildGeminiCompatRequest(baseURL, endpoint, body, channel, apiKey)
+	req, err := buildGeminiCompatRequest(baseURL, probeModel, body, channel, apiKey)
 	if err != nil {
 		log.Printf("[CompatDiagnose] build gemini probe: %v", err)
 		return
@@ -625,7 +623,8 @@ func buildClaudeCompatRequest(baseURL string, body []byte, channel *config.Upstr
 	return req, nil
 }
 
-func buildGeminiCompatRequest(baseURL, endpoint string, body []byte, channel *config.UpstreamConfig, apiKey string) (*http.Request, error) {
+func buildGeminiCompatRequest(baseURL, model string, body []byte, channel *config.UpstreamConfig, apiKey string) (*http.Request, error) {
+	endpoint := "/models/" + model + ":streamGenerateContent?alt=sse"
 	url := buildCapabilityTestURL(baseURL, "/v1beta", endpoint)
 	req, err := http.NewRequest("POST", url, bytes.NewReader(body))
 	if err != nil {
