@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -978,6 +979,7 @@ func cloneAgentModelProfile(profile AgentModelProfile) AgentModelProfile {
 }
 
 func cloneUpstreamModelCapability(capability UpstreamModelCapability) UpstreamModelCapability {
+	capability.ContextWindowTiers = slices.Clone(capability.ContextWindowTiers)
 	if capability.ReasoningEfforts != nil {
 		capability.ReasoningEfforts = append([]string(nil), capability.ReasoningEfforts...)
 	}
