@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -141,6 +142,10 @@ func TestRefreshStaleModelLists_TriggersDiscoveryForStaleChannel(t *testing.T) {
 	defer server.Close()
 
 	runner, store, _ := newRunnerWithTaskStore(t)
+	defer runner.Stop()
+	runner.hub = NewEventHub()
+	events, unsubscribe := runner.hub.Subscribe()
+	defer unsubscribe()
 	channelUID := "ch-refresh"
 	channel := &config.UpstreamConfig{
 		AccountUID:  "acct-refresh",
@@ -179,20 +184,31 @@ func TestRefreshStaleModelLists_TriggersDiscoveryForStaleChannel(t *testing.T) {
 
 	runner.refreshStaleModelLists(cfgManager)
 
-	// 后台发现是异步的，轮询等待画像刷新（上限 5 秒）。
-	deadline := time.Now().Add(5 * time.Second)
+	// The profile can change before discovery persists its terminal state and
+	// finishes updating the configuration. Keep the fixture alive until then.
+	timer := time.NewTimer(5 * time.Second)
+	defer timer.Stop()
 	for {
-		profile := store.Get(uid)
-		if profile != nil && len(profile.AvailableModels) == 1 && profile.AvailableModels[0] == "model-new" {
+		select {
+		case event := <-events:
+			if event.EventType != EventTypeDiscoveryComplete || event.ChannelUID != channelUID {
+				continue
+			}
+			task := runner.GetTask(channelUID)
+			if task == nil || task.Status != DiscoveryStatusDone {
+				t.Fatalf("discovery did not complete successfully: %+v", task)
+			}
+			profile := store.Get(uid)
+			if profile == nil || !slices.Equal(profile.AvailableModels, []string{"model-new"}) {
+				t.Fatalf("completed discovery did not refresh the model inventory: %+v", profile)
+			}
 			if profile.ModelsDiscoveredAt == nil || time.Since(*profile.ModelsDiscoveredAt) > time.Minute {
-				t.Fatalf("画像刷新后 ModelsDiscoveredAt 应为当前时间, 实际: %v", profile.ModelsDiscoveredAt)
+				t.Fatalf("refreshed ModelsDiscoveredAt = %v, want a recent timestamp", profile.ModelsDiscoveredAt)
 			}
 			return
+		case <-timer.C:
+			t.Fatalf("timed out waiting for discovery completion: %+v", runner.GetTask(channelUID))
 		}
-		if time.Now().After(deadline) {
-			t.Fatalf("等待画像刷新超时, 当前画像: %+v", store.Get(uid))
-		}
-		time.Sleep(100 * time.Millisecond)
 	}
 }
 
