@@ -410,6 +410,10 @@ func (u *PresetUpdater) loop(ctx context.Context, ready chan<- struct{}, done ch
 		case <-ticker.C:
 			next := time.Now().Add(u.config.Interval)
 			u.mu.Lock()
+			if u.done != done {
+				u.mu.Unlock()
+				return
+			}
 			u.nextCheckAt = &next
 			u.mu.Unlock()
 			if err := u.CheckOnce(ctx); err != nil {
@@ -602,8 +606,10 @@ func (u *PresetUpdater) finishCheck(at time.Time, err error, updated bool) {
 	defer u.mu.Unlock()
 	u.checking = false
 	u.lastCheckAt = cloneTimePtr(&at)
-	next := at.Add(u.config.Interval)
-	u.nextCheckAt = &next
+	if u.running {
+		next := at.Add(u.config.Interval)
+		u.nextCheckAt = &next
+	}
 	if err != nil {
 		u.lastError = "source_check_failed"
 		return
