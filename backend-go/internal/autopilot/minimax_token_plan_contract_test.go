@@ -4,12 +4,12 @@ import (
 	"context"
 	"io"
 	"net/http"
-	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/soulteary/yunqi/internal/config"
+	"github.com/stretchr/testify/require"
 )
 
 type miniMaxPlanTransport func(*http.Request) (*http.Response, error)
@@ -26,9 +26,9 @@ func TestMiniMaxPlanFallsBackToOfficialUsageEndpoint(t *testing.T) {
 	var called []string
 	fetcher := &MiniMaxTokenPlanFetcher{HTTPClient: &http.Client{Transport: miniMaxPlanTransport(func(r *http.Request) (*http.Response, error) {
 		called = append(called, r.URL.String())
-		if r.Method != http.MethodGet || r.Header.Get("Authorization") != "Bearer sk-cp-fixture" || r.Header.Get("Content-Type") != "application/json" {
-			t.Fatalf("unexpected quota request: method=%s, headers=%v", r.Method, r.Header)
-		}
+		require.Equal(t, http.MethodGet, r.Method)
+		require.Equal(t, "Bearer sk-cp-fixture", r.Header.Get("Authorization"))
+		require.Equal(t, "application/json", r.Header.Get("Content-Type"))
 		if r.URL.String() == primary {
 			return &http.Response{StatusCode: http.StatusServiceUnavailable, Body: io.NopCloser(strings.NewReader("unavailable"))}, nil
 		}
@@ -43,22 +43,21 @@ func TestMiniMaxPlanFallsBackToOfficialUsageEndpoint(t *testing.T) {
 	})}}
 	before := time.Now()
 	usage, err := fetcher.Fetch(context.Background(), "https://api.minimax.io/anthropic", "sk-cp-fixture")
-	if err != nil {
-		t.Fatalf("Fetch: %v", err)
-	}
-	if !slices.Equal(called, []string{primary, fallback}) {
-		t.Fatalf("requested endpoints = %v", called)
-	}
-	if usage.SourceURL != fallback || usage.FetchedAt.Before(before) || len(usage.Models) != 2 {
-		t.Fatalf("unexpected quota snapshot: %+v", usage)
-	}
+	require.NoError(t, err)
+	require.Equal(t, []string{primary, fallback}, called)
+	require.NotNil(t, usage)
+	require.Equal(t, fallback, usage.SourceURL)
+	require.False(t, usage.FetchedAt.Before(before), "fetch time predates the request")
+	require.Len(t, usage.Models, 2)
+
 	first, second := usage.Models[0], usage.Models[1]
-	if first.ModelName != "model-a" || first.CurrentIntervalRemainingPercent != 75 || first.CurrentWeeklyRemainingPercent != 0 || first.RemainsTimeMs != 7000 {
-		t.Fatalf("unexpected first model usage: %+v", first)
-	}
-	if second.ModelName != "model-b" || second.CurrentIntervalRemainingPercent != 0 || second.CurrentWeeklyRemainingPercent != 0 {
-		t.Fatalf("unexpected second model usage: %+v", second)
-	}
+	require.Equal(t, "model-a", first.ModelName)
+	require.EqualValues(t, 75, first.CurrentIntervalRemainingPercent)
+	require.Zero(t, first.CurrentWeeklyRemainingPercent)
+	require.EqualValues(t, 7000, first.RemainsTimeMs)
+	require.Equal(t, "model-b", second.ModelName)
+	require.Zero(t, second.CurrentIntervalRemainingPercent)
+	require.Zero(t, second.CurrentWeeklyRemainingPercent)
 }
 
 func TestMiniMaxPlanRejectsInvalidUsageResponses(t *testing.T) {
@@ -101,9 +100,7 @@ func TestMiniMaxPlanRejectsInvalidUsageResponses(t *testing.T) {
 
 func TestMiniMaxPlanRefreshReturnsIndependentCacheAndChecksCurrentCredentials(t *testing.T) {
 	store := newTestProfileStore(t)
-	if store == nil {
-		t.Fatal("open profile store")
-	}
+	require.NotNil(t, store)
 	manager := &Manager{
 		store: store,
 		cfgManager: newProxyTestConfigManager(t, config.UpstreamConfig{
@@ -118,18 +115,16 @@ func TestMiniMaxPlanRefreshReturnsIndependentCacheAndChecksCurrentCredentials(t 
 			Models: []MiniMaxTokenPlanModelUsage{{ModelName: "cached-model"}},
 		},
 	}
-	if err := store.Upsert(profile); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, store.Upsert(profile))
 	usage, cached, err := manager.RefreshMiniMaxTokenPlanUsage(context.Background(), profile.EndpointUID, false)
-	if err != nil || !cached || usage == nil || len(usage.Models) != 1 || usage.Models[0].ModelName != "cached-model" {
-		t.Fatalf("cached refresh = (%+v, %t, %v)", usage, cached, err)
-	}
+	require.NoError(t, err)
+	require.True(t, cached)
+	require.NotNil(t, usage)
+	require.Len(t, usage.Models, 1)
+	require.Equal(t, "cached-model", usage.Models[0].ModelName)
 	usage.Models[0].ModelName = "changed"
 	cachedProfile := store.Get(profile.EndpointUID)
-	if cachedProfile.MiniMaxTokenPlanUsage.Models[0].ModelName != "cached-model" {
-		t.Fatalf("changing the response mutated the stored snapshot: %+v", cachedProfile.MiniMaxTokenPlanUsage)
-	}
+	require.Equal(t, "cached-model", cachedProfile.MiniMaxTokenPlanUsage.Models[0].ModelName)
 
 	for _, tc := range []struct {
 		name      string
@@ -143,19 +138,17 @@ func TestMiniMaxPlanRefreshReturnsIndependentCacheAndChecksCurrentCredentials(t 
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			usage, cached, err := tc.manager.RefreshMiniMaxTokenPlanUsage(context.Background(), tc.uid, true)
-			if usage != nil || cached || err == nil || !strings.Contains(err.Error(), tc.wantError) {
-				t.Fatalf("forced refresh = (%+v, %t, %v), want %q error", usage, cached, err, tc.wantError)
-			}
+			require.Nil(t, usage)
+			require.False(t, cached)
+			require.ErrorContains(t, err, tc.wantError)
 		})
 	}
 
 	profile.KeyHash = KeyHashFromAPIKey("rotated-key")
 	profile.MiniMaxTokenPlanUsage.FetchedAt = time.Now().Add(-2 * miniMaxTokenPlanUsageTTL)
-	if err := store.Upsert(profile); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, store.Upsert(profile))
 	usage, cached, err = manager.RefreshMiniMaxTokenPlanUsage(context.Background(), profile.EndpointUID, false)
-	if usage != nil || cached || err == nil || !strings.Contains(err.Error(), "无法解析 endpoint 凭证") {
-		t.Fatalf("expired refresh = (%+v, %t, %v), want a current credential error", usage, cached, err)
-	}
+	require.Nil(t, usage)
+	require.False(t, cached)
+	require.ErrorContains(t, err, "无法解析 endpoint 凭证")
 }
