@@ -211,6 +211,8 @@ func TestChannelConfigEditingPreservesIdentityAndPartialOrder(t *testing.T) {
 	for _, api := range channelConfigContracts {
 		t.Run(api.kind, func(t *testing.T) {
 			cm := newTestConfigManager(t, "{}")
+			// This test checks indexes in the in-memory view between management calls.
+			cm.CloseWatcher()
 			addContractChannels(t, cm, api)
 			first := cm.GetUpstreamByIndex(api.kind, 0)
 			second := cm.GetUpstreamByIndex(api.kind, 1)
