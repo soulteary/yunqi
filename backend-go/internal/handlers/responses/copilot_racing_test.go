@@ -25,8 +25,11 @@ import (
 // Provider conversion state must belong to each attempt, including ordinary wires.
 func TestResponsesRacingUsesIndependentProviderState(t *testing.T) {
 	var primaryCalls, shadowCalls atomic.Int32
+	primaryStarted := make(chan struct{})
 	primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		primaryCalls.Add(1)
+		if primaryCalls.Add(1) == 1 {
+			close(primaryStarted)
+		}
 		select {
 		case <-r.Context().Done():
 			return
@@ -39,6 +42,12 @@ func TestResponsesRacingUsesIndependentProviderState(t *testing.T) {
 	defer primary.Close()
 	shadow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		shadowCalls.Add(1)
+		// Both builders must reach transport before the shadow can win.
+		select {
+		case <-primaryStarted:
+		case <-r.Context().Done():
+			return
+		}
 		_, sse := copilotEndpointFixture("openai")
 		w.Header().Set("Content-Type", "text/event-stream")
 		fmt.Fprint(w, sse)
