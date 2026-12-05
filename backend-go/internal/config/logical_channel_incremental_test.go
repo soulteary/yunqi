@@ -159,6 +159,8 @@ func TestRebuildAbsorbGuards(t *testing.T) {
 			{ChannelUID: "ch-g1", ProviderID: "someprov", Name: "prov-g", BaseURL: "https://prov.example.com/v1", ServiceType: "gemini", APIKeys: []string{"k1"}, Status: "active"},
 		}
 	})
+	// Assess incremental grouping before a disk reload runs legacy account migration.
+	cm.CloseWatcher()
 	logicalLoadAndRebuild(t, cm)
 
 	// 账号 B 的新渠道，站点与账号 A 相同：不得并入 A 卡
