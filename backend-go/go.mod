@@ -12,14 +12,14 @@ require (
 	github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4
 	github.com/joho/godotenv v1.5.1
 	github.com/klauspost/compress v1.20.5
-	github.com/redis/go-redis/v9 v9.24.0
-	github.com/soulteary/cache-kit/v2 v2.1.4
+	github.com/redis/go-redis/v9 v9.24.1
+	github.com/soulteary/cache-kit/v2 v2.1.5
 	github.com/soulteary/cli-kit v1.9.4
-	github.com/soulteary/logger-kit/v3 v3.0.7
+	github.com/soulteary/logger-kit/v3 v3.0.9
 	github.com/stretchr/testify v1.12.1
 	github.com/tidwall/gjson v1.20.6
 	github.com/tidwall/sjson v1.2.11
-	github.com/valyala/fasthttp v1.80.0
+	github.com/valyala/fasthttp v1.81.0
 	go.opentelemetry.io/otel v1.47.0
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp v1.47.0
 	go.opentelemetry.io/otel/sdk v1.47.0
@@ -43,8 +43,8 @@ require (
 	github.com/go-logr/stdr v1.2.2 // indirect
 	github.com/go-playground/locales v0.14.2 // indirect
 	github.com/go-playground/universal-translator v0.18.2 // indirect
-	github.com/gofiber/schema v1.10.2 // indirect
-	github.com/gofiber/utils/v2 v2.6.5 // indirect
+	github.com/gofiber/schema v1.11.1 // indirect
+	github.com/gofiber/utils/v2 v2.6.6 // indirect
 	github.com/grpc-ecosystem/grpc-gateway/v2 v2.34.0 // indirect
 	github.com/leodido/go-urn v1.5.0 // indirect
 	github.com/mattn/go-colorable v0.1.16 // indirect

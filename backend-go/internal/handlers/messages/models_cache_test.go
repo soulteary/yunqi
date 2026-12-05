@@ -2,6 +2,7 @@ package messages
 
 import (
 	"fmt"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -94,5 +95,43 @@ func TestModelsDiscoveryCacheWriteRemovesExpiredEntries(t *testing.T) {
 	cache.Set(modelsDiscoveryCacheKey{channelName: "fresh"}, ModelsResponse{})
 	if got := cache.entries.Stats().Entries; got != 1 {
 		t.Fatalf("entries after write = %d, want 1", got)
+	}
+}
+
+func TestDiscoveryCacheRetainsMergedEndpointTypes(t *testing.T) {
+	cache := newModelsDiscoveryCache()
+	key := modelsDiscoveryCacheKey{channelName: "primary"}
+	entries := mergeModels(
+		[]ModelEntry{{ID: "shared", SupportedEndpointTypes: []string{"messages"}}},
+		[]ModelEntry{{ID: "shared", SupportedEndpointTypes: []string{"responses", "chat", "messages"}}},
+	)
+	cache.Set(key, buildModelsResponse(entries))
+	got, ok := cache.Get(key)
+	if !ok || len(got.Data) != 1 {
+		t.Fatalf("cached models = %+v, found = %t", got.Data, ok)
+	}
+	if want := []string{"chat", "messages", "responses"}; !slices.Equal(got.Data[0].SupportedEndpointTypes, want) {
+		t.Errorf("endpoint types = %v, want %v", got.Data[0].SupportedEndpointTypes, want)
+	}
+}
+
+func TestConfigFallbackMatchesDiscoveryScope(t *testing.T) {
+	upstream := config.UpstreamConfig{Name: "primary", RoutePrefix: "team", APIKeys: []string{"test-key"}}
+	for _, tc := range []struct {
+		route, channel string
+		want           bool
+	}{
+		{"team", "primary", true},
+		{"team", "other", false},
+		{"other", "primary", false},
+		{"", "primary", false},
+	} {
+		if got := isConfigFallbackEligible(upstream, tc.route, tc.channel); got != tc.want {
+			t.Errorf("route %q, channel %q: got %t, want %t", tc.route, tc.channel, got, tc.want)
+		}
+	}
+	upstream.Status = "disabled"
+	if isConfigFallbackEligible(upstream, "team", "primary") {
+		t.Error("disabled channel was eligible for fallback")
 	}
 }
