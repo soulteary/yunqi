@@ -2563,6 +2563,7 @@ func selectAttemptAPIKeyFiltered(
 		}
 		selection := keypool.Selection{
 			APIKey:         cand.APIKey,
+			KeyUID:         cand.KeyUID,
 			CredentialID:   cand.Scope,
 			CredentialName: cand.Config.Name,
 			QuotaGroup:     cand.QuotaGroup,
