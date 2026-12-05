@@ -514,6 +514,13 @@ func TestCompareDataVersion(t *testing.T) {
 		{name: "semantic reverse", a: "2.9.37", b: "2.10.0", want: -1},
 		{name: "generated data version", a: "v2.9.37+20260721", b: "v2.9.37+20260718", want: 1},
 		{name: "generated minor version", a: "v2.10.0+20260701", b: "v2.9.37+20260721", want: 1},
+		{name: "empty candidate", a: "", b: "v2.9.37", want: -1},
+		{name: "numeric version omits trailing zero", a: "v3", b: "3.0.0", want: 0},
+		{name: "older with implicit zero", a: "v3.0.0", b: "3.0.1", want: -1},
+		{name: "newer with implicit zero", a: "3.0.1", b: "v3", want: 1},
+		{name: "older legacy text", a: "legacy-a", b: "legacy-b", want: -1},
+		{name: "newer legacy text", a: "legacy-b", b: "legacy-a", want: 1},
+		{name: "prefix-only legacy text", a: "V", b: "legacy-a", want: -1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
