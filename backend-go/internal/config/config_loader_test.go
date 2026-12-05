@@ -118,14 +118,22 @@ func TestWatcherHandlesAtomicSave(t *testing.T) {
 // lockedLogBuffer 并发安全的日志缓冲：watcher 后台 goroutine 写日志与
 // 测试主 goroutine 读取断言之间存在并发。
 type lockedLogBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
+	mu       sync.Mutex
+	buf      bytes.Buffer
+	reloaded chan struct{}
 }
 
 func (l *lockedLogBuffer) Write(p []byte) (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return l.buf.Write(p)
+	n, err := l.buf.Write(p)
+	if bytes.Contains(p, []byte("配置已重载")) {
+		select {
+		case l.reloaded <- struct{}{}:
+		default:
+		}
+	}
+	return n, err
 }
 
 func (l *lockedLogBuffer) String() string {
@@ -148,7 +156,7 @@ func TestWatcherSkipsSelfWrittenReload(t *testing.T) {
 	}
 	defer cm.CloseWatcher()
 
-	buf := &lockedLogBuffer{}
+	buf := &lockedLogBuffer{reloaded: make(chan struct{}, 1)}
 	oldWriter := log.Writer()
 	log.SetOutput(buf)
 	t.Cleanup(func() { log.SetOutput(oldWriter) })
@@ -169,8 +177,9 @@ func TestWatcherSkipsSelfWrittenReload(t *testing.T) {
 	if err := os.WriteFile(configPath, []byte(external), 0644); err != nil {
 		t.Fatalf("外部修改写入失败: %v", err)
 	}
-	time.Sleep(300 * time.Millisecond)
-	if !strings.Contains(buf.String(), "配置已重载") {
+	select {
+	case <-buf.reloaded:
+	case <-time.After(3 * time.Second):
 		t.Fatalf("外部修改应触发重载: %s", buf.String())
 	}
 	cfg := cm.GetConfig()
