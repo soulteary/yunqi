@@ -302,3 +302,20 @@ func TestSetupKeepsFileAndConsoleChannelsSeparate(t *testing.T) {
 		t.Fatalf("log channels crossed: file=%s console=%s", file, console)
 	}
 }
+
+func TestDefaultChannelsSurviveLogDirectoryError(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("logs", []byte("occupied"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	oldRaw, oldConsole := rawFileLog, consoleLog
+	rawFileLog, consoleLog = nil, nil
+	t.Cleanup(func() { rawFileLog, consoleLog = oldRaw, oldConsole })
+
+	if err := Setup(nil); err == nil {
+		t.Fatal("expected setup to reject a regular file at the log directory path")
+	}
+	if RawFileLog() != log.Default() || ConsoleLog() != log.Default() {
+		t.Fatal("expected unconfigured channels to use the standard logger after setup failed")
+	}
+}
