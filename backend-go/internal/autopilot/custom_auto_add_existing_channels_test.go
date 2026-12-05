@@ -28,15 +28,17 @@ func TestCustomAutoAddMergesWithExistingManualProtocolChannel(t *testing.T) {
 	} {
 		t.Run(tc.kind, func(t *testing.T) {
 			manager := customAutoAddEmptyManager(t)
+			manager.CloseWatcher()
 			upstream := config.UpstreamConfig{
-				Name: "existing-" + tc.kind, ServiceType: tc.service,
+				ChannelUID: "ch_fixture_existing_" + tc.kind,
+				Name:       "existing-" + tc.kind, ServiceType: tc.service,
 				BaseURL: "https://proxy.example.test", APIKeys: []string{"fixture-current"},
 			}
 			if err := tc.add(manager, upstream); err != nil {
 				t.Fatal(err)
 			}
 			before := getChannelSlice(manager.GetConfig(), tc.kind)
-			if len(before) != 1 {
+			if len(before) != 1 || before[0].ChannelUID != upstream.ChannelUID {
 				t.Fatalf("manual route fixture = %+v", before)
 			}
 			router := httpbridge.Handler(setupAutoManagedRouter(&AutoManagedDeps{CfgManager: manager, SkipChannelKeyVerify: true}))
