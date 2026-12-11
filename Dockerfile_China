@@ -2,7 +2,7 @@
 FROM --platform=$BUILDPLATFORM docker.1ms.run/oven/bun:1.4.5-alpine AS bun-runtime
 
 # --- 阶段 2: 构建阶段（使用构建平台架构，Go 交叉编译目标平台）---
-FROM --platform=$BUILDPLATFORM docker.1ms.run/library/golang:1.27.4-alpine3.24 AS builder
+FROM --platform=$BUILDPLATFORM docker.1ms.run/library/golang:1.27.5-alpine3.24 AS builder
 
 ARG VERSION
 ARG TARGETOS
