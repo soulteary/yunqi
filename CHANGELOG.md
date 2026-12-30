@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+## [v3.0.1] - 2026-12-30
+
+- 更新 Go 后端的 cache-kit、cli-kit、logger-kit 和相关依赖，CI 使用 Redis 8.12.2 运行集成测试。
+
 - **仓库与文档清理** — 移除未使用组件、旧截图和多余锁文件，统一开发/API 文档与 Bun 依赖流程；旧设计和已完成任务移入 [archive](archive/README.md)，后端变更记录合并到本文件。
 
 - **Responses reasoning 参数保真修复** - 原生 `reasoning` 样式改为只合并 `effort`，保留 Codex 客户端发送的 `summary`/`generate_summary` 等元数据；未知或自定义样式保持转换器产物，避免删除 `reasoning_effort`/`thinking` 后注入不受支持的字段；移除仅供测试调用的组合改写生产辅助函数，测试直接覆盖实际 model 与最终出站 effort 两阶段。

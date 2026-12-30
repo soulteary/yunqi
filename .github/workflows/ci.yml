@@ -28,11 +28,11 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/yunqi-test-redis/bin
-          key: redis-test-${{ runner.os }}-${{ runner.arch }}-8.10.2-b9ffee22-libc-v1
+          key: redis-test-${{ runner.os }}-${{ runner.arch }}-8.12.2-4e8d8d5d-libc-v1
       - name: Prepare isolated Redis test server
         env:
-          REDIS_VERSION: 8.10.2
-          REDIS_SHA256: b9ffee226b5eecdba98a679260dad764b2a4ebd90dce4ad5ac9e9f3eef9c02b3
+          REDIS_VERSION: 8.12.2
+          REDIS_SHA256: 4e8d8d5d9922eff2357a1c091bf1dc88438c3cded5dd1a826b38d0a8dd667c00
         run: |
           redis_root="$RUNNER_TEMP/yunqi-test-redis"
           mkdir -p "$redis_root/bin"
